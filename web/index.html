@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Robotera MuJoCo Console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%2309090b'/%3E%3Cpath d='M12 3.6 19.5 7.9v8.2L12 20.4 4.5 16.1V7.9z' fill='none' stroke='%2314b8a6' stroke-width='1.5' stroke-linejoin='round'/%3E%3Ccircle cx='12' cy='12' r='2' fill='%2314b8a6'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+<div class="app">
+
+  <!-- ───────────────────────── 顶栏 ───────────────────────── -->
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2.6 20.5 7.4v9.2L12 21.4 3.5 16.6V7.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M12 12 20.5 7.4M12 12v9.4M12 12 3.5 7.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" opacity=".55"/>
+        <circle cx="12" cy="12" r="1.8" fill="currentColor"/>
+      </svg>
+      <div class="brand-text">
+        <span class="brand-name">Robotera MuJoCo Console</span>
+        <span class="brand-sub">具身仿真实验室</span>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav" role="tablist" aria-label="功能区">
+      <button class="nav-btn is-active" role="tab" aria-selected="true" data-view="studio">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13.4 4.9v6.2L8 14.2 2.6 11.1V4.9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 8 13.4 4.9M8 8v6.2M8 8 2.6 4.9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" opacity=".6"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></svg>
+        <span>互动仿真台</span>
+      </button>
+      <button class="nav-btn" role="tab" aria-selected="false" data-view="arena">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.4 3.2h4.2v4.2H2.4zM9.4 3.2h4.2v4.2H9.4zM2.4 9.6h4.2v4.2H2.4zM9.4 9.6h4.2v4.2H9.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.6 5.3h2.8M6.6 11.7h2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <span>多机对比 PK</span>
+      </button>
+      <button class="nav-btn" role="tab" aria-selected="false" data-view="policy">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v3.2M8 10.8V14M2 8h3.2M10.8 8H14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r=".9" fill="currentColor"/></svg>
+        <span>真物理 Sim2Sim</span>
+      </button>
+      <button class="nav-btn" role="tab" aria-selected="false" data-view="hand">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.2 8.4V3.6a1 1 0 0 1 2 0v4M7.2 7.4V2.8a1 1 0 0 1 2 0v4.6M9.2 7.6V3.9a1 1 0 0 1 2 0v5.2M11.2 8.6V6.4a1 1 0 0 1 2 0v4.2c0 2.2-1.6 3.9-3.9 3.9H7.8c-1.4 0-2.4-.6-3.1-1.7L2.6 9.8a1 1 0 0 1 1.7-1l.9 1.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>摄像头手部模仿</span>
+      </button>
+      <button class="nav-btn" role="tab" aria-selected="false" data-view="motion">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="3.4" width="9" height="9.2" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.8 6.6 14.2 4.7v6.6l-3.4-1.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        <span>视频与动作烧录</span>
+      </button>
+    </nav>
+
+    <div class="topbar-status">
+      <button class="chip" id="chip-cloud" type="button" title="打开 Colab 4K 与云盘同步面板">
+        <i class="dot dot-idle"></i><span id="chip-cloud-text">云盘检测中</span>
+      </button>
+      <span class="chip" id="chip-procs" title="由本控制台拉起的 3D 窗口进程数">
+        <i class="dot dot-idle"></i><span id="chip-procs-text">3D 窗口 0</span>
+      </span>
+      <span class="chip" id="chip-health" title="后端服务状态">
+        <i class="dot dot-warn"></i><span id="chip-health-text">连接中…</span>
+      </span>
+    </div>
+  </header>
+
+  <main class="content" id="content">
+
+    <!-- ───────────────────────── 1. 互动仿真台（默认主视图） ───────────────────────── -->
+    <section class="view is-active" id="view-studio" data-view="studio">
+
+      <!-- 顶部仿真控制条 -->
+      <div class="card sim-bar">
+        <div class="sim-bar-item sim-bar-model">
+          <label for="sim-model-select">仿真模型</label>
+          <div class="sim-model-row">
+            <select id="sim-model-select" aria-label="仿真模型"></select>
+            <button class="btn btn-outline btn-sm nav-btn" id="sim-model-drawer-btn" type="button" data-view="models" aria-haspopup="dialog">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13.4 4.9v6.2L8 14.2 2.6 11.1V4.9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 8 13.4 4.9M8 8v6.2M8 8 2.6 4.9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" opacity=".6"/></svg>
+              <span>浏览 21 模型库</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sim-bar-item">
+          <span class="sim-bar-label">控制模式</span>
+          <div class="segmented" id="sim-mode-seg" role="group" aria-label="控制模式">
+            <button type="button" class="seg-btn is-active" data-mode="standing_hold">站立保持 (默认)</button>
+            <button type="button" class="seg-btn" data-mode="pd_servo">PD 物理伺服</button>
+            <button type="button" class="seg-btn" data-mode="free_physics">自由重力</button>
+            <button type="button" class="seg-btn" data-mode="paused">暂停</button>
+          </div>
+        </div>
+
+        <div class="sim-telemetry" aria-live="off">
+          <span class="chip" id="sim-chip-z" title="躯干高度 base_z">
+            <i class="dot dot-idle"></i><span>躯干高度</span><b class="mono" id="sim-base-z">— m</b>
+          </span>
+          <span class="chip" id="sim-chip-pose" title="姿态状态">
+            <i class="dot dot-idle"></i><span id="sim-pose-text">—</span>
+          </span>
+          <span class="chip" id="sim-chip-fps" title="实时帧率">
+            <i class="dot dot-idle"></i><b class="mono" id="sim-fps">-- FPS</b>
+          </span>
+          <span class="chip" id="sim-chip-visual" title="当前影棚风格与运镜模式">
+            <i class="dot dot-ok"></i><span id="sim-visual-badge">暗黑科技展台 · 静止手动</span>
+          </span>
+        </div>
+
+        <div class="sim-bar-actions">
+          <button class="btn btn-outline btn-sm" id="sim-cam-reset" type="button">重置视角</button>
+          <button class="btn btn-outline btn-sm" id="sim-launch-3d" type="button">独立 3D 窗口</button>
+          <button class="btn btn-outline btn-sm" id="studio-cloud-btn" type="button">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 12.5h7.2a2.8 2.8 0 0 0 .5-5.5A4 4 0 0 0 4.4 5.8a3.2 3.2 0 0 0 .1 6.7z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+            <span>Colab 4K &amp; 云盘</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="studio-grid">
+        <!-- 左 / 中：3D 视窗 + 预设动作 + 影棚光影与运镜 + 参数调节 -->
+        <div class="studio-main">
+
+          <div class="studio-stage">
+            <div class="card stage-card">
+              <div class="sim-viewport" id="sim-viewport" title="左键拖拽旋转 · 滚轮缩放 · 双击重置">
+                <img id="sim-frame" alt="实时 3D 仿真画面" hidden />
+                <div class="viewport-placeholder" id="sim-frame-ph">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 12 20 7.5M12 12v9M12 12 4 7.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" opacity=".6"/></svg>
+                  <span id="sim-frame-ph-text">正在载入 3D 画面…</span>
+                </div>
+                <div class="sim-hud sim-hud-tl"><span class="vp-tag" id="sim-hud-model">—</span></div>
+                <div class="sim-hud sim-hud-tr"><span class="vp-chip" id="sim-hud-mode">模式 —</span></div>
+                <div class="sim-hud sim-hud-bl">
+                  <span class="vp-tag" id="sim-hud-action">空闲</span>
+                  <span class="sim-hud-bar"><i id="sim-hud-progress"></i></span>
+                </div>
+                <div class="sim-hud sim-hud-br">
+                  <span class="vp-hint">左键拖拽旋转 · 滚轮缩放 · 双击重置</span>
+                </div>
+              </div>
+              <div class="stage-foot">
+                <span class="stage-caption" id="sim-stage-caption">实时 3D 交互画面 · 16 FPS 离屏渲染</span>
+                <span class="mono stage-cam" id="sim-cam-readout">—</span>
+              </div>
+
+              <!-- 仿真台出片快捷栏 -->
+              <div class="stage-export-row">
+                <div class="segmented aspect-seg" id="sim-export-aspect" role="group" aria-label="仿真台导出画幅">
+                  <button type="button" class="seg-btn is-active" data-aspect="16:9" title="1920×1080 · X/B站">
+                    <span>16:9 横屏</span><span class="aspect-tag mono">1080p</span>
+                  </button>
+                  <button type="button" class="seg-btn" data-aspect="9:16" title="1080×1920 · 抖音/小红书">
+                    <span>9:16 竖屏</span><span class="aspect-tag mono">抖音/小红书</span>
+                  </button>
+                </div>
+                <span class="grow"></span>
+                <button class="btn btn-outline btn-sm" id="sim-cloud-open" type="button">6-DoF 轨迹包 / 云盘</button>
+                <button class="btn btn-primary btn-sm" id="sim-export" type="button">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.6" y="3.6" width="8.6" height="8.8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 6.6 14 4.6v6.8l-3.8-2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+                  <span>导出仿真 MP4</span>
+                </button>
+              </div>
+
+              <div class="export-bar" id="sim-export-bar" hidden>
+                <svg class="export-ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.6" y="3.6" width="8.6" height="8.8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 6.6 14 4.6v6.8l-3.8-2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+                <div class="export-text">
+                  <strong id="sim-export-name">—</strong>
+                  <span class="mono" id="sim-export-meta">—</span>
+                </div>
+                <div class="export-actions">
+                  <button class="btn btn-outline btn-sm" id="sim-export-sync" type="button">同步到云盘</button>
+                  <button class="btn btn-outline btn-sm" id="sim-export-reveal" type="button">在 Finder 中定位</button>
+                  <a class="btn btn-primary btn-sm" id="sim-export-download" href="#" download>下载 MP4</a>
+                </div>
+              </div>
+            </div>
+
+            <div class="card action-card">
+              <div class="card-head">
+                <h2>一键预设动作</h2>
+                <span class="card-meta" id="sim-preset-meta">—</span>
+              </div>
+              <div class="preset-grid" id="sim-presets"></div>
+              <div class="preset-empty" id="sim-preset-empty" hidden>当前机型没有预设动作。</div>
+
+              <div class="card-head card-head-sub">
+                <h2>已烧录动作库</h2>
+                <span class="card-meta" id="sim-motion-meta">—</span>
+              </div>
+              <div class="motion-quick">
+                <select id="sim-motion-select" aria-label="已烧录动作库"></select>
+                <button class="btn btn-primary btn-sm" id="sim-motion-play" type="button">在仿真台播放</button>
+              </div>
+              <p class="hint-line" id="sim-motion-hint">在当前 3D 视窗里循环播放所选动作。</p>
+            </div>
+          </div>
+
+          <!-- 折叠面板 1：影棚光影与运镜 -->
+          <div class="card collapsible is-open" id="studio-visual-card">
+            <button class="collapsible-trigger" id="studio-visual-toggle" type="button" aria-expanded="true" aria-controls="studio-visual-body">
+              <span class="collapsible-title">影棚光影与运镜</span>
+              <span class="collapsible-summary" id="sim-visual-summary">暗黑科技展台 · 星动极简白钛 · 静止手动</span>
+              <svg class="collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="collapsible-body" id="studio-visual-body">
+              <div class="visual-grid">
+                <div class="visual-group">
+                  <div class="visual-group-head">
+                    <span class="visual-group-label">视觉风格预设</span>
+                  </div>
+                  <div class="visual-options" id="sim-visual-preset" role="group" aria-label="视觉风格预设">
+                    <button type="button" class="visual-pill is-active" data-preset="studio_dark">
+                      <span class="visual-swatch swatch-studio_dark"></span><span>暗黑科技展台</span>
+                    </button>
+                    <button type="button" class="visual-pill" data-preset="gallery_light">
+                      <span class="visual-swatch swatch-gallery_light"></span><span>暖白美术馆展厅</span>
+                    </button>
+                    <button type="button" class="visual-pill" data-preset="cyber_neon">
+                      <span class="visual-swatch swatch-cyber_neon"></span><span>赛博科技光效</span>
+                    </button>
+                    <button type="button" class="visual-pill" data-preset="classic_raw">
+                      <span class="visual-swatch swatch-classic_raw"></span><span>原始工程视图</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="visual-group">
+                  <div class="visual-group-head">
+                    <span class="visual-group-label">URDF 材质与机身配色</span>
+                  </div>
+                  <div class="visual-switch-row">
+                    <span>高级材质覆盖</span>
+                    <label class="switch">
+                      <input type="checkbox" id="sim-material-override" checked />
+                      <span class="switch-track"><span class="switch-knob"></span></span>
+                    </label>
+                  </div>
+                  <div class="segmented color-scheme-seg" id="sim-color-scheme" role="group" aria-label="机身配色">
+                    <button type="button" class="seg-btn is-active" data-scheme="star_titanium">
+                      <span class="visual-swatch swatch-star_titanium"></span><span>星动极简白钛</span>
+                    </button>
+                    <button type="button" class="seg-btn" data-scheme="night_carbon">
+                      <span class="visual-swatch swatch-night_carbon"></span><span>暗夜碳纤黑</span>
+                    </button>
+                    <button type="button" class="seg-btn" data-scheme="space_silver">
+                      <span class="visual-swatch swatch-space_silver"></span><span>太空银灰</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="visual-group">
+                  <div class="visual-group-head">
+                    <span class="visual-group-label">电影运镜模式</span>
+                  </div>
+                  <div class="visual-options" id="sim-camera-mode" role="group" aria-label="电影运镜模式">
+                    <button type="button" class="visual-pill is-active" data-camera="static"><span>静止手动</span></button>
+                    <button type="button" class="visual-pill" data-camera="orbit"><span>缓慢环绕 (Orbit)</span></button>
+                    <button type="button" class="visual-pill" data-camera="hero"><span>英雄低机位仰拍</span></button>
+                    <button type="button" class="visual-pill" data-camera="tracking"><span>自动跟踪</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 折叠面板 2：中文实时参数调节区 -->
+          <div class="card collapsible is-open params-card" id="studio-params-card">
+            <button class="collapsible-trigger" id="studio-params-toggle" type="button" aria-expanded="true" aria-controls="studio-params-body">
+              <span class="collapsible-title">中文实时参数调节</span>
+              <span class="collapsible-summary" id="sim-param-meta">拖动滑块即时驱动 3D 画面</span>
+              <svg class="collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="collapsible-body" id="studio-params-body">
+              <div class="tabs subtabs" id="sim-param-tabs" role="tablist" aria-label="参数分组">
+                <button type="button" class="tab is-active" role="tab" aria-selected="true" data-tab="physics">
+                  <span>物理环境与伺服</span>
+                </button>
+                <button type="button" class="tab" role="tab" aria-selected="false" data-tab="joints">
+                  <span>中文分组关节滑块</span>
+                </button>
+              </div>
+
+              <div class="param-pane" id="sim-pane-physics">
+                <div class="param-grid">
+                  <div class="param-block">
+                    <div class="param-label">重力环境</div>
+                    <div class="segmented seg-wrap" id="sim-gravity-seg" role="group" aria-label="重力快捷切换">
+                      <button type="button" class="seg-btn is-active" data-gravity="earth">地球 (1.0g)</button>
+                      <button type="button" class="seg-btn" data-gravity="moon">月球 (0.16g)</button>
+                      <button type="button" class="seg-btn" data-gravity="mars">火星 (0.38g)</button>
+                      <button type="button" class="seg-btn" data-gravity="zero_g">失重 (0.0g)</button>
+                    </div>
+                    <div class="slider-row">
+                      <label for="sim-gravity-z">
+                        <span>自定义重力</span>
+                        <span class="mono field-val" id="sim-gravity-z-val">-9.81 m/s²</span>
+                      </label>
+                      <input type="range" id="sim-gravity-z" min="-20" max="0" step="0.01" value="-9.81" />
+                    </div>
+                  </div>
+
+                  <div class="param-block">
+                    <div class="param-label">动作与伺服</div>
+                    <div class="slider-row">
+                      <label for="sim-speed">
+                        <span>动作倍速</span>
+                        <span class="mono field-val" id="sim-speed-val">1.00x</span>
+                      </label>
+                      <input type="range" id="sim-speed" min="0.25" max="2" step="0.05" value="1" />
+                    </div>
+                    <div class="slider-row">
+                      <label for="sim-kp">
+                        <span>关节刚度 Kp</span>
+                        <span class="mono field-val" id="sim-kp-val">120</span>
+                      </label>
+                      <input type="range" id="sim-kp" min="10" max="400" step="1" value="120" />
+                    </div>
+                    <div class="slider-row">
+                      <label for="sim-kd">
+                        <span>关节阻尼 Kd</span>
+                        <span class="mono field-val" id="sim-kd-val">8</span>
+                      </label>
+                      <input type="range" id="sim-kd" min="0.5" max="40" step="0.5" value="8" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="param-pane" id="sim-pane-joints" hidden>
+                <div class="joint-head">
+                  <div class="tabs" id="sim-group-tabs" role="tablist" aria-label="身体部位"></div>
+                  <button class="btn btn-outline btn-sm" id="sim-group-reset" type="button">复位当前部位</button>
+                </div>
+                <div class="joint-list" id="sim-joint-list"></div>
+                <div class="empty" id="sim-joint-empty" hidden>
+                  <p class="empty-title">当前机型没有可调关节</p>
+                  <p class="empty-sub">切换到其它模型后再试。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右：自然语言交互指挥台 -->
+        <aside class="studio-side card" id="nl-console">
+          <div class="nl-head">
+            <div class="nl-title">
+              <span class="nl-name">自然语言指挥台</span>
+              <span class="chip" id="nl-engine-chip">
+                <i class="dot dot-ok"></i><span id="nl-engine-text">本地中文引擎（免 Key 可用）</span>
+              </span>
+            </div>
+            <button class="btn btn-outline btn-sm" id="nl-settings-btn" type="button">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.8v1.5M8 12.7v1.5M2.6 4.9l1.3.75M12.1 10.35l1.3.75M2.6 11.1l1.3-.75M12.1 5.65l1.3-.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+              <span>API 设置</span>
+            </button>
+          </div>
+
+          <div class="nl-suggestions" id="nl-suggestions" aria-label="快捷指令"></div>
+
+          <div class="nl-messages" id="nl-messages" aria-live="polite">
+            <div class="nl-msg nl-bot">
+              <div class="nl-msg-head"><span class="nl-tag">本地引擎</span></div>
+              <div class="nl-bubble">直接用中文说你要机器人做什么，例如「让 L7 站稳向我挥右手」。</div>
+            </div>
+          </div>
+
+          <div class="nl-input-row">
+            <textarea id="nl-input" rows="2" placeholder="用中文下指令，例如：切换到月球重力并做深蹲"></textarea>
+            <button class="btn btn-primary" id="nl-send" type="button">发送</button>
+          </div>
+          <div class="nl-hint">Enter 发送 · Shift+Enter 换行</div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ───────────────────────── 2. 多机对比 PK ───────────────────────── -->
+    <section class="view" id="view-arena" data-view="arena">
+      <div class="view-head">
+        <div class="view-head-text">
+          <h1 class="view-title">多机对比 PK</h1>
+          <p class="view-sub">2–4 台人形机器人同屏同步同一动作，实时量化关节限位触顶率 / 自由度利用率 / 跟踪误差</p>
+        </div>
+        <div class="view-tools">
+          <span class="chip" id="arena-run-chip"><i class="dot dot-idle"></i><span id="arena-run-text">未开始</span></span>
+          <span class="chip mono" id="arena-fps-chip"><b id="arena-fps">-- FPS</b></span>
+        </div>
+      </div>
+
+      <div class="card arena-bar">
+        <div class="arena-bar-row">
+          <div class="field field-grow arena-models-field">
+            <label>
+              <span>参战机型（2–4 台）</span>
+              <span class="chip" id="arena-count">0 台已选</span>
+            </label>
+            <div class="capsules" id="arena-models"></div>
+          </div>
+        </div>
+
+        <div class="arena-bar-row">
+          <div class="field">
+            <label>预设动作</label>
+            <div class="segmented seg-wrap" id="arena-presets" role="group" aria-label="预设动作">
+              <button type="button" class="seg-btn" data-action="wave">挥手</button>
+              <button type="button" class="seg-btn" data-action="squat">深蹲</button>
+              <button type="button" class="seg-btn" data-action="march">踏步</button>
+              <button type="button" class="seg-btn" data-action="twist">扭腰</button>
+              <button type="button" class="seg-btn is-active" data-action="stand">立正</button>
+            </div>
+          </div>
+          <div class="field field-grow">
+            <label for="arena-motion-select">已烧录动作库</label>
+            <select id="arena-motion-select" aria-label="已烧录动作库"></select>
+          </div>
+          <div class="field">
+            <label>倍速</label>
+            <div class="segmented" id="arena-speed" role="group" aria-label="PK 倍速">
+              <button type="button" class="seg-btn" data-speed="0.5">0.5x</button>
+              <button type="button" class="seg-btn is-active" data-speed="1">1.0x</button>
+              <button type="button" class="seg-btn" data-speed="1.5">1.5x</button>
+              <button type="button" class="seg-btn" data-speed="2">2.0x</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="arena-bar-actions">
+          <button class="btn btn-primary" id="arena-start" type="button">开始同步 PK</button>
+          <button class="btn btn-outline" id="arena-stop" type="button" disabled>停止</button>
+          <span class="grow"></span>
+          <div class="aspect-control">
+            <div class="segmented aspect-seg" id="arena-export-aspect" role="group" aria-label="对比视频画幅">
+              <button type="button" class="seg-btn is-active" data-aspect="16:9" title="1920×1080 · X/B站">
+                <span>16:9 横屏</span><span class="aspect-tag mono">1080p</span>
+              </button>
+              <button type="button" class="seg-btn" data-aspect="9:16" title="1080×1920 · 抖音/小红书">
+                <span>9:16 竖屏</span><span class="aspect-tag mono">抖音/小红书</span>
+              </button>
+            </div>
+            <button class="btn btn-primary" id="arena-export" type="button">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.6" y="3.6" width="8.6" height="8.8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 6.6 14 4.6v6.8l-3.8-2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+              <span>一键导出对比视频 MP4</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="arena-grid">
+        <div class="card arena-stage-card">
+          <div class="sim-viewport arena-viewport" id="arena-viewport">
+            <img id="arena-frame" alt="多机同屏对比画面" hidden />
+            <div class="viewport-placeholder" id="arena-frame-ph">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.4 3.2h6.4v6.4H2.4zM15.2 3.2h6.4v6.4h-6.4zM2.4 14.4h6.4v6.4H2.4zM15.2 14.4h6.4v6.4h-6.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+              <span id="arena-frame-ph-text">点击「开始同步 PK」后，此处显示多机同屏网格画面</span>
+            </div>
+            <div class="sim-hud sim-hud-tl"><span class="vp-tag" id="arena-hud-models">未选择机型</span></div>
+            <div class="sim-hud sim-hud-tr"><span class="vp-chip" id="arena-hud-action">动作 —</span></div>
+            <div class="sim-hud sim-hud-bl">
+              <span class="vp-tag" id="arena-hud-progress-text">进度 0%</span>
+              <span class="sim-hud-bar"><i id="arena-hud-progress"></i></span>
+            </div>
+          </div>
+          <div class="stage-foot">
+            <span class="stage-caption" id="arena-stage-caption">同屏网格 · 12 FPS 离屏合成</span>
+            <span class="mono stage-cam" id="arena-stage-meta">—</span>
+          </div>
+
+          <div class="export-bar" id="arena-export-bar" hidden>
+            <svg class="export-ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.6" y="3.6" width="8.6" height="8.8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 6.6 14 4.6v6.8l-3.8-2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+            <div class="export-text">
+              <strong id="arena-export-name">—</strong>
+              <span class="mono" id="arena-export-meta">—</span>
+            </div>
+            <div class="export-actions">
+              <button class="btn btn-outline btn-sm" id="arena-export-sync" type="button">同步到云盘</button>
+              <button class="btn btn-outline btn-sm" id="arena-export-reveal" type="button">在 Finder 中定位</button>
+              <a class="btn btn-primary btn-sm" id="arena-export-download" href="#" download>下载 MP4</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="card arena-metrics-card">
+          <div class="card-head">
+            <h2>实时量化对比</h2>
+            <span class="card-meta" id="arena-metrics-meta">等待 PK 数据</span>
+          </div>
+          <div class="arena-metrics" id="arena-metrics"></div>
+          <div class="empty" id="arena-metrics-empty">
+            <p class="empty-title">暂无对比数据</p>
+            <p class="empty-sub">选择 2–4 台机型并点击「开始同步 PK」。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────── 3. 真物理 Sim2Sim ───────────────────────── -->
+    <section class="view" id="view-policy" data-view="policy">
+      <div class="view-head">
+        <div class="view-head-text">
+          <h1 class="view-title">真物理 Sim2Sim</h1>
+          <p class="view-sub">ONNX 策略在真实重力与地面接触下的闭环演示，无任何运动学托举</p>
+        </div>
+        <div class="view-tools">
+          <span class="chip chip-accent" id="policy-gravity-badge">真重力 -9.81 m/s² · 无托举闭环</span>
+          <span class="chip" id="policy-run-chip"><i class="dot dot-idle"></i><span id="policy-run-text">未加载策略</span></span>
+        </div>
+      </div>
+
+      <div class="card policy-bar">
+        <div class="policy-bar-row">
+          <div class="field field-grow">
+            <label for="policy-select">预置策略</label>
+            <select id="policy-select" aria-label="预置策略"></select>
+          </div>
+          <button class="btn btn-primary" id="policy-load" type="button">加载策略</button>
+          <div class="dropzone dropzone-compact" id="policy-upload-zone" tabindex="0" role="button" aria-label="上传 ONNX 策略包">
+            <input type="file" id="policy-onnx-file" accept=".onnx" hidden />
+            <input type="file" id="policy-meta-file" accept=".json,application/json" hidden />
+            <svg class="dz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="m7.8 9.4 4.2-4.2 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 15.5v2.6A1.9 1.9 0 0 0 6.4 20h11.2a1.9 1.9 0 0 0 1.9-1.9v-2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <p class="dz-title">拖入 / 点击上传策略包</p>
+            <p class="dz-sub" id="policy-upload-file">.onnx（必选）+ meta.json（可选）</p>
+          </div>
+        </div>
+
+        <div class="policy-bar-actions">
+          <button class="btn btn-primary" id="policy-start" type="button">启动策略</button>
+          <button class="btn btn-outline" id="policy-pause" type="button">暂停</button>
+          <button class="btn btn-outline" id="policy-reset" type="button">重置站姿</button>
+          <button class="btn btn-outline" id="policy-stop" type="button">停止</button>
+          <span class="grow"></span>
+          <span class="chip mono" id="policy-step-chip">步数 <b id="policy-steps">0</b> · 仿真时间 <b id="policy-sim-time">0.00 s</b></span>
+          <span class="chip mono" id="policy-z-chip">躯干高度 <b id="policy-base-z">— m</b></span>
+          <span class="chip" id="policy-pose-chip"><i class="dot dot-idle"></i><span id="policy-pose-text">—</span></span>
+        </div>
+      </div>
+
+      <div class="policy-grid">
+        <div class="card policy-stage-card">
+          <div class="sim-viewport policy-viewport" id="policy-viewport">
+            <img id="policy-frame" alt="真物理 Sim2Sim 画面" hidden />
+            <div class="viewport-placeholder" id="policy-frame-ph">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 12 20 7.5M12 12v9M12 12 4 7.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" opacity=".6"/></svg>
+              <span id="policy-frame-ph-text">加载策略并启动后，此处显示真物理闭环画面</span>
+            </div>
+            <div class="sim-hud sim-hud-tl"><span class="vp-tag" id="policy-hud-policy">策略 —</span></div>
+            <div class="sim-hud sim-hud-tr"><span class="vp-chip" id="policy-hud-model">机型 —</span></div>
+            <div class="sim-hud sim-hud-bl">
+              <span class="vp-tag" id="policy-hud-contacts">足底接触 —</span>
+            </div>
+            <div class="sim-hud sim-hud-br">
+              <span class="vp-hint mono" id="policy-hud-rpy">RPY —</span>
+            </div>
+          </div>
+          <div class="stage-foot">
+            <span class="stage-caption">真重力 -9.81 m/s² · 地面接触 · 策略闭环</span>
+            <span class="mono stage-cam" id="policy-stage-meta">—</span>
+          </div>
+        </div>
+
+        <div class="policy-side">
+          <div class="card">
+            <div class="card-head">
+              <h2>速度指令控制</h2>
+              <span class="card-meta" id="policy-cmd-meta">vx 0.00 · vy 0.00 · yaw 0.00</span>
+            </div>
+            <div class="cmd-pad" id="policy-pad" role="group" aria-label="速度指令">
+              <button class="btn btn-outline btn-sm cmd-btn cmd-fwd" type="button" data-cmd="fwd">前进</button>
+              <button class="btn btn-outline btn-sm cmd-btn cmd-left" type="button" data-cmd="left">左转</button>
+              <button class="btn btn-outline btn-sm cmd-btn cmd-stop" type="button" data-cmd="stop">急停归零</button>
+              <button class="btn btn-outline btn-sm cmd-btn cmd-right" type="button" data-cmd="right">右转</button>
+              <button class="btn btn-outline btn-sm cmd-btn cmd-back" type="button" data-cmd="back">后退</button>
+            </div>
+            <div class="slider-row">
+              <label for="policy-vx">
+                <span>前进速度 vx</span>
+                <span class="mono field-val" id="policy-vx-val">0.00 m/s</span>
+              </label>
+              <input type="range" id="policy-vx" min="-1" max="1" step="0.05" value="0" />
+            </div>
+            <div class="slider-row">
+              <label for="policy-vy">
+                <span>侧向速度 vy</span>
+                <span class="mono field-val" id="policy-vy-val">0.00 m/s</span>
+              </label>
+              <input type="range" id="policy-vy" min="-0.6" max="0.6" step="0.05" value="0" />
+            </div>
+            <div class="slider-row">
+              <label for="policy-yaw">
+                <span>转向角速度 yaw_rate</span>
+                <span class="mono field-val" id="policy-yaw-val">0.00 rad/s</span>
+              </label>
+              <input type="range" id="policy-yaw" min="-1.5" max="1.5" step="0.05" value="0" />
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>抗摔冲击测试</h2>
+              <span class="card-meta" id="policy-push-meta">最近一次冲击：—</span>
+            </div>
+            <div class="slider-row">
+              <label for="policy-push-force">
+                <span>推力大小</span>
+                <span class="mono field-val" id="policy-push-force-val">80 N</span>
+              </label>
+              <input type="range" id="policy-push-force" min="30" max="200" step="5" value="80" />
+            </div>
+            <div class="field push-angle-field">
+              <label>冲击方向</label>
+              <div class="segmented" id="policy-push-angle" role="group" aria-label="冲击方向">
+                <button type="button" class="seg-btn is-active" data-angle="0">正面</button>
+                <button type="button" class="seg-btn" data-angle="90">侧面</button>
+                <button type="button" class="seg-btn" data-angle="180">背面</button>
+              </div>
+            </div>
+            <button class="btn btn-primary btn-block" id="policy-push" type="button">推它一下（施加外力冲击）</button>
+            <div class="push-status" id="policy-push-status">尚未施加冲击</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>实时遥测曲线</h2>
+              <span class="card-meta">质心高度 · 俯仰/滚转倾角 · 足底接触</span>
+            </div>
+            <canvas id="policy-chart" class="policy-chart" width="640" height="220" aria-label="实时遥测曲线"></canvas>
+            <div class="chart-legend">
+              <span class="lg lg-z">base_z</span>
+              <span class="lg lg-pitch">俯仰</span>
+              <span class="lg lg-roll">滚转</span>
+              <span class="lg lg-contact">足底接触</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>演示录制</h2>
+              <span class="card-meta">默认跟踪运镜 · 导出闭环 MP4</span>
+            </div>
+            <div class="policy-export-stack">
+              <div class="segmented aspect-seg" id="policy-export-aspect" role="group" aria-label="Sim2Sim 导出画幅">
+                <button type="button" class="seg-btn is-active" data-aspect="16:9" title="1920×1080 · X/B站">
+                  <span>16:9 横屏</span><span class="aspect-tag mono">1080p</span>
+                </button>
+                <button type="button" class="seg-btn" data-aspect="9:16" title="1080×1920 · 抖音/小红书">
+                  <span>9:16 竖屏</span><span class="aspect-tag mono">抖音/小红书</span>
+                </button>
+              </div>
+              <button class="btn btn-primary btn-block" id="policy-export" type="button">一键录制演示 MP4</button>
+            </div>
+            <div class="export-bar" id="policy-export-bar" hidden>
+              <svg class="export-ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.6" y="3.6" width="8.6" height="8.8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 6.6 14 4.6v6.8l-3.8-2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+              <div class="export-text">
+                <strong id="policy-export-name">—</strong>
+                <span class="mono" id="policy-export-meta">—</span>
+              </div>
+              <div class="export-actions">
+                <button class="btn btn-outline btn-sm" id="policy-export-sync" type="button">同步到云盘</button>
+                <button class="btn btn-outline btn-sm" id="policy-export-reveal" type="button">在 Finder 中定位</button>
+                <a class="btn btn-primary btn-sm" id="policy-export-download" href="#" download>下载 MP4</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────── 4. 摄像头手部模仿 ───────────────────────── -->
+    <section class="view" id="view-hand" data-view="hand">
+      <div class="view-head">
+        <div class="view-head-text">
+          <h1 class="view-title">摄像头手部模仿</h1>
+          <p class="view-sub">MediaPipe Hands 实时重定向到 MuJoCo 灵巧手，15 FPS 离屏渲染回传</p>
+        </div>
+        <div class="view-tools">
+          <span class="chip" id="hand-auth-chip" title="macOS 摄像头权限状态">
+            <i class="dot dot-idle"></i><span id="hand-auth-text">权限未知</span>
+          </span>
+          <span class="chip" id="hand-chip"><i class="dot dot-idle"></i><span id="hand-chip-text">未启动</span></span>
+        </div>
+      </div>
+
+      <div class="banner" id="hand-banner" role="alert" hidden>
+        <svg class="banner-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.9 14.6 13.4H1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.3v3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8" fill="currentColor"/></svg>
+        <div class="banner-text">
+          <strong id="hand-banner-title">摄像头未能开启</strong>
+          <span id="hand-banner-reason">—</span>
+        </div>
+        <div class="banner-actions">
+          <button class="btn btn-outline btn-sm" id="hand-banner-privacy" type="button">打开系统设置 → 摄像头权限</button>
+          <button class="btn btn-outline btn-sm" id="hand-banner-auth" type="button">重试授权</button>
+          <button class="btn btn-primary btn-sm" id="hand-banner-sim" type="button">切换模拟手势演示</button>
+          <button class="icon-btn" id="hand-banner-close" type="button" title="关闭提示">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="control-row">
+          <div class="field">
+            <label for="hand-model">目标灵巧手</label>
+            <select id="hand-model"></select>
+          </div>
+          <div class="field field-grow">
+            <label for="hand-camera-select">
+              <span>摄像头设备</span>
+              <button class="link-btn" id="hand-camera-refresh" type="button">刷新设备</button>
+            </label>
+            <select id="hand-camera-select"></select>
+          </div>
+          <div class="field field-grow">
+            <label for="hand-smoothing">
+              <span>平滑滤波 alpha</span>
+              <span class="mono field-val" id="hand-smoothing-val">0.45</span>
+            </label>
+            <input type="range" id="hand-smoothing" min="0.05" max="1" step="0.01" value="0.45" />
+          </div>
+          <div class="field">
+            <label>滤波手感</label>
+            <div class="segmented" id="hand-filter-preset">
+              <button type="button" class="seg-btn" data-preset="smooth">顺滑</button>
+              <button type="button" class="seg-btn is-active" data-preset="balanced">平衡</button>
+              <button type="button" class="seg-btn" data-preset="fast">疾速</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="hand-mirror">镜像预览</label>
+            <label class="switch">
+              <input type="checkbox" id="hand-mirror" checked />
+              <span class="switch-track"><span class="switch-knob"></span></span>
+            </label>
+          </div>
+          <div class="field">
+            <label>输入源</label>
+            <div class="segmented" id="hand-mode">
+              <button type="button" class="seg-btn is-active" data-mode="camera">摄像头</button>
+              <button type="button" class="seg-btn" data-mode="simulated">模拟手势演示</button>
+            </div>
+          </div>
+        </div>
+        <div class="control-actions">
+          <button class="btn btn-primary" id="hand-start" type="button">开启跟随</button>
+          <button class="btn btn-outline" id="hand-stop" type="button" disabled>停止跟随</button>
+          <button class="btn btn-outline" id="hand-calibrate" type="button">标定张开手</button>
+          <button class="btn btn-ghost" id="hand-calib-reset" type="button">重置标定</button>
+          <span class="grow"></span>
+          <button class="btn btn-outline" id="hand-launch3d" type="button">弹出 3D 交互窗</button>
+        </div>
+      </div>
+
+      <div class="card grasp-card">
+        <div class="card-head">
+          <h2>桌面抓方块物理互动</h2>
+          <span class="card-meta">灵巧手与桌面物体的真实接触</span>
+        </div>
+        <div class="grasp-row">
+          <div class="field">
+            <label for="hand-grasp-toggle">桌面抓方块物理互动</label>
+            <label class="switch">
+              <input type="checkbox" id="hand-grasp-toggle" />
+              <span class="switch-track"><span class="switch-knob"></span></span>
+            </label>
+          </div>
+          <span class="chip mono" id="hand-grasp-contacts"><i class="dot dot-idle"></i><span>物理接触 0</span></span>
+          <span class="grow"></span>
+          <button class="btn btn-outline btn-sm" id="hand-grasp-reset" type="button">重置桌面物体</button>
+          <div class="aspect-control">
+            <div class="segmented aspect-seg" id="hand-export-aspect" role="group" aria-label="灵巧手录屏画幅">
+              <button type="button" class="seg-btn is-active" data-aspect="16:9" title="1920×1080 · X/B站">
+                <span>16:9 横屏</span><span class="aspect-tag mono">1080p</span>
+              </button>
+              <button type="button" class="seg-btn" data-aspect="9:16" title="1080×1920 · 抖音/小红书">
+                <span>9:16 竖屏</span><span class="aspect-tag mono">抖音/小红书</span>
+              </button>
+            </div>
+            <button class="btn btn-primary btn-sm" id="hand-export-mp4" type="button">一键录屏 MP4</button>
+          </div>
+        </div>
+        <div class="export-bar" id="hand-export-bar" hidden>
+          <svg class="export-ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.6" y="3.6" width="8.6" height="8.8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 6.6 14 4.6v6.8l-3.8-2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+          <div class="export-text">
+            <strong id="hand-export-name">—</strong>
+            <span class="mono" id="hand-export-meta">—</span>
+          </div>
+          <div class="export-actions">
+            <button class="btn btn-outline btn-sm" id="hand-export-sync" type="button">同步到云盘</button>
+            <button class="btn btn-outline btn-sm" id="hand-export-reveal" type="button">在 Finder 中定位</button>
+            <a class="btn btn-primary btn-sm" id="hand-export-download" href="#" download>下载 MP4</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage">
+        <figure class="viewport">
+          <div class="viewport-frame">
+            <img id="hand-gesture" alt="摄像头 / 模拟手势画面" hidden />
+            <div class="viewport-placeholder" id="hand-gesture-ph">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h8A2.5 2.5 0 0 1 16 8.5v7A2.5 2.5 0 0 1 13.5 18h-8A2.5 2.5 0 0 1 3 15.5z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M16 11.2 21 8.6v6.8L16 12.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+              <span>等待手势画面</span>
+            </div>
+            <div class="vp-overlay vp-tl"><span class="vp-tag" id="vp-src-tag">未启动</span></div>
+            <div class="vp-overlay vp-tr"><span class="vp-chip mono" id="vp-fps">-- FPS</span></div>
+          </div>
+          <figcaption>输入画面 · 21 关键点骨架</figcaption>
+        </figure>
+
+        <figure class="viewport">
+          <div class="viewport-frame">
+            <img id="hand-3d" alt="MuJoCo 灵巧手离屏渲染" hidden />
+            <div class="viewport-placeholder" id="hand-3d-ph">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 12 20 7.5M12 12v9M12 12 4 7.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" opacity=".6"/></svg>
+              <span>等待 MuJoCo 渲染帧</span>
+            </div>
+            <div class="vp-overlay vp-tl"><span class="vp-tag" id="vp-model-tag">—</span></div>
+            <div class="vp-overlay vp-tr">
+              <span class="vp-chip" id="vp-mode">模式 —</span>
+              <span class="vp-chip" id="vp-calib">标定 —</span>
+            </div>
+          </div>
+          <figcaption>MuJoCo 灵巧手 · 关节重定向结果</figcaption>
+        </figure>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>关节遥测</h2>
+          <span class="card-meta mono" id="telemetry-meta">—</span>
+        </div>
+        <div class="telemetry" id="telemetry"></div>
+        <div class="telemetry-empty" id="telemetry-empty">开启跟随后，此处实时显示各手指关节的归一化行程。</div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────── 5. 视频与动作烧录 ───────────────────────── -->
+    <section class="view" id="view-motion" data-view="motion">
+      <div class="view-head">
+        <div class="view-head-text">
+          <h1 class="view-title">视频与动作烧录</h1>
+          <p class="view-sub">从视频或 GVHMR .npz 提取人体姿态，微分 IK 重定向并烧录为可回放的动作库</p>
+        </div>
+        <div class="view-tools">
+          <button class="btn btn-outline btn-sm" id="motion-refresh" type="button">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.5-3.7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M13.4 2.4v2.9h-2.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>刷新动作库</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="motion-layout">
+        <!-- 左：提取与烧录 -->
+        <div class="motion-col">
+          <div class="card">
+            <div class="card-head">
+              <h2>提取与烧录</h2>
+              <span class="chip" id="motion-src">未选择视频</span>
+            </div>
+
+            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择或拖入视频文件">
+              <input type="file" id="video-file" accept=".mp4,.mov,.m4v,.avi,video/mp4,video/quicktime" hidden />
+              <svg class="dz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="m7.8 9.4 4.2-4.2 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 15.5v2.6A1.9 1.9 0 0 0 6.4 20h11.2a1.9 1.9 0 0 0 1.9-1.9v-2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <p class="dz-title">拖入本地视频，或点击选择文件</p>
+              <p class="dz-sub">支持 .mp4 / .mov · 单人全身动作为佳</p>
+              <p class="dz-file" id="dz-file" hidden></p>
+            </div>
+
+            <div class="examples">
+              <div class="examples-head">
+                <span>内置示例视频</span>
+                <button class="link-btn" id="example-clear" type="button" hidden>取消选择</button>
+              </div>
+              <div class="example-list" id="example-list"></div>
+            </div>
+
+            <div class="form-row">
+              <div class="field field-grow">
+                <label for="motion-name">动作名称</label>
+                <input type="text" id="motion-name" placeholder="留空则取视频文件名" autocomplete="off" spellcheck="false" />
+              </div>
+              <div class="field">
+                <label for="motion-model">目标人形模型</label>
+                <select id="motion-model"></select>
+              </div>
+            </div>
+
+            <button class="btn btn-primary btn-block" id="motion-submit" type="button">提取姿态并烧录动作</button>
+
+            <div class="job" id="job" hidden>
+              <div class="job-head">
+                <span class="job-stage" id="job-stage">—</span>
+                <span class="mono job-pct" id="job-pct">0%</span>
+              </div>
+              <div class="progress"><div class="progress-bar" id="job-bar"></div></div>
+              <div class="job-meta mono" id="job-meta"></div>
+            </div>
+          </div>
+
+          <!-- GVHMR .npz 一键烧录 -->
+          <div class="card npz-card">
+            <div class="card-head">
+              <h2>GVHMR .npz 一键烧录</h2>
+              <span class="chip" id="npz-src">未选择文件</span>
+            </div>
+
+            <div class="dropzone dropzone-compact" id="npz-dropzone" tabindex="0" role="button" aria-label="选择或拖入 GVHMR npz 文件">
+              <input type="file" id="npz-file" accept=".npz,application/octet-stream" hidden />
+              <svg class="dz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="m7.8 9.4 4.2-4.2 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 15.5v2.6A1.9 1.9 0 0 0 6.4 20h11.2a1.9 1.9 0 0 0 1.9-1.9v-2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <p class="dz-title">拖入 GVHMR 导出的 .npz，或点击选择</p>
+              <p class="dz-sub">如 gvhmr_motion.npz / sample_smplx_sidestep.npz</p>
+              <p class="dz-file" id="npz-file-name" hidden></p>
+            </div>
+
+            <div class="form-row">
+              <div class="field field-grow">
+                <label for="npz-name">动作名称</label>
+                <input type="text" id="npz-name" placeholder="留空则取 .npz 文件名主干" autocomplete="off" spellcheck="false" />
+              </div>
+              <div class="field">
+                <label for="npz-model">目标人形模型</label>
+                <select id="npz-model"></select>
+              </div>
+            </div>
+
+            <button class="btn btn-primary btn-block" id="npz-submit" type="button">一键微分 IK 烧录</button>
+
+            <div class="job" id="npz-result" hidden>
+              <div class="job-head">
+                <span class="job-stage" id="npz-result-title">—</span>
+                <span class="mono job-pct" id="npz-result-backend">—</span>
+              </div>
+              <div class="job-meta mono" id="npz-result-meta"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右：动作库 -->
+        <div class="card">
+          <div class="card-head">
+            <h2>已烧录动作库</h2>
+            <span class="chip" id="motion-count">0 个动作</span>
+          </div>
+
+          <div class="playback">
+            <div class="field field-grow">
+              <label for="play-mode">回放模式</label>
+              <select id="play-mode">
+                <option value="kinematic">运动学精准回放（防摔倒）</option>
+                <option value="pd_control">物理 PD 跟踪尝试</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>倍速</label>
+              <div class="segmented" id="play-speed">
+                <button type="button" class="seg-btn" data-speed="0.5">0.5x</button>
+                <button type="button" class="seg-btn is-active" data-speed="1">1.0x</button>
+                <button type="button" class="seg-btn" data-speed="1.5">1.5x</button>
+                <button type="button" class="seg-btn" data-speed="2">2.0x</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="play-loop">循环播放</label>
+              <label class="switch">
+                <input type="checkbox" id="play-loop" />
+                <span class="switch-track"><span class="switch-knob"></span></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="motion-list" id="motion-list"></div>
+          <div class="empty" id="motion-empty" hidden>
+            <p class="empty-title">动作库为空</p>
+            <p class="empty-sub">在左侧选择一个视频或 .npz，烧录第一个动作。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- 21 模型库抽屉 -->
+<div class="drawer" id="model-drawer" hidden>
+  <div class="modal-backdrop" id="model-drawer-backdrop"></div>
+  <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="model-drawer-title">
+    <div class="drawer-head">
+      <div class="drawer-head-text">
+        <h3 class="drawer-title" id="model-drawer-title">全量 21 模型库</h3>
+        <p class="view-sub" id="models-sub">加载中…</p>
+      </div>
+      <div class="drawer-tools">
+        <label class="search">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.4 10.4 3.1 3.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          <input id="model-search" type="search" placeholder="搜索模型 / 厂商 / 说明" autocomplete="off" spellcheck="false" />
+          <button class="icon-btn" id="model-search-clear" type="button" title="清除" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </button>
+        </label>
+        <button class="icon-btn drawer-close" id="model-drawer-close" type="button" title="关闭">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="tabs drawer-tabs" id="model-tabs" role="tablist" aria-label="模型分类"></div>
+
+    <div class="drawer-body">
+      <div class="model-grid" id="model-grid"></div>
+      <div class="empty" id="model-empty" hidden>
+        <p class="empty-title">没有匹配的模型</p>
+        <p class="empty-sub">换一个关键词，或切回「全部」分类。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Colab Blender 4K & 云盘同步抽屉 -->
+<div class="drawer" id="cloud-drawer" hidden>
+  <div class="modal-backdrop" id="cloud-drawer-backdrop"></div>
+  <div class="drawer-panel sheet-panel" role="dialog" aria-modal="true" aria-labelledby="cloud-drawer-title">
+    <div class="drawer-head">
+      <div class="drawer-head-text">
+        <h3 class="drawer-title" id="cloud-drawer-title">Colab Blender 4K &amp; 云盘同步</h3>
+        <p class="view-sub">导出 6-DoF 物理轨迹包并同步成品视频至 Google Drive</p>
+      </div>
+      <button class="icon-btn drawer-close" id="cloud-drawer-close" type="button" title="关闭">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- 状态检测 -->
+      <section class="cloud-section">
+        <div class="card-head">
+          <h2>rclone 与云盘连接状态</h2>
+          <button class="btn btn-outline btn-sm" id="cloud-refresh-btn" type="button">刷新状态</button>
+        </div>
+        <div class="cloud-status-pills">
+          <span class="chip" id="cloud-rclone-chip"><i class="dot dot-idle"></i><span id="cloud-rclone-text">rclone 检测中…</span></span>
+          <span class="chip" id="cloud-gdrive-chip"><i class="dot dot-idle"></i><span id="cloud-gdrive-text">gdrive-main: 检测中…</span></span>
+        </div>
+        <div class="cloud-meta-box mono" id="cloud-status-meta">正在读取本机 rclone 与远程挂载状态…</div>
+      </section>
+
+      <!-- 6-DoF 轨迹包导出 -->
+      <section class="cloud-section">
+        <div class="card-head">
+          <h2>Colab Blender 4K 轨迹包</h2>
+          <span class="card-meta mono">6-DoF .npz</span>
+        </div>
+        <div class="cloud-form-grid">
+          <div class="field">
+            <label for="bundle-name">轨迹包名称（可选）</label>
+            <input type="text" id="bundle-name" placeholder="留空自动按模型和时间戳命名" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="bundle-duration">采样时长（秒）</label>
+            <input type="number" id="bundle-duration" min="0.5" max="30" step="0.5" value="3.0" />
+          </div>
+          <div class="field">
+            <label for="bundle-fps">采样帧率</label>
+            <select id="bundle-fps">
+              <option value="30" selected>30 FPS（标准）</option>
+              <option value="60">60 FPS（高帧率）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>目标画幅</label>
+            <div class="segmented" id="bundle-aspect" role="group" aria-label="轨迹包目标画幅">
+              <button type="button" class="seg-btn is-active" data-aspect="16:9">16:9</button>
+              <button type="button" class="seg-btn" data-aspect="9:16">9:16</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="visual-switch-row">
+          <span>导出后自动上传至 gdrive-main:CreatorHub/02_Scene_Bundles/</span>
+          <label class="switch">
+            <input type="checkbox" id="bundle-upload-toggle" />
+            <span class="switch-track"><span class="switch-knob"></span></span>
+          </label>
+        </div>
+
+        <button class="btn btn-primary btn-block" id="bundle-export-btn" type="button">导出 6-DoF 轨迹包给 Colab Blender 渲染</button>
+
+        <div class="cloud-result-box" id="bundle-result" hidden>
+          <div class="cloud-result-head">
+            <strong class="mono" id="bundle-result-name">—</strong>
+            <span class="badge" id="bundle-result-badge">—</span>
+          </div>
+          <div class="mono" id="bundle-result-meta">—</div>
+          <div id="bundle-result-cloud">—</div>
+        </div>
+      </section>
+
+      <!-- 一键同步成品 MP4 -->
+      <section class="cloud-section">
+        <div class="card-head">
+          <h2>同步成品到云盘</h2>
+          <span class="card-meta mono">03_Ready_Clips</span>
+        </div>
+        <div class="field">
+          <label for="cloud-clip-select">选择待同步的 MP4 文件（留空默认同步最新导出）</label>
+          <select id="cloud-clip-select"></select>
+        </div>
+        <button class="btn btn-primary btn-block" id="cloud-sync-btn" type="button">一键同步成品到云盘 (03_Ready_Clips)</button>
+
+        <div class="cloud-result-box" id="cloud-sync-result" hidden>
+          <div class="cloud-result-head">
+            <strong id="cloud-sync-result-title">—</strong>
+          </div>
+          <div id="cloud-sync-result-list"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<!-- Modal -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-backdrop" id="modal-backdrop"></div>
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h3 class="modal-title" id="modal-title">—</h3>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-actions" id="modal-actions"></div>
+  </div>
+</div>
+
+<!-- 预览灯箱 -->
+<div class="lightbox" id="lightbox" hidden>
+  <div class="modal-backdrop" id="lightbox-backdrop"></div>
+  <div class="lightbox-panel">
+    <div class="lightbox-head">
+      <span id="lightbox-title">—</span>
+      <button class="icon-btn" id="lightbox-close" type="button" title="关闭">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <img id="lightbox-img" alt="动作预览" />
+  </div>
+</div>
+
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

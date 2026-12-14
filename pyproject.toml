@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robotera-mujoco-studio"
+version = "1.2.0"
+description = "Robotera & Embodied AI MuJoCo Studio: interactive simulation, teleoperation, motion retargeting, and Sim2Sim policy console."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+dependencies = [
+    "mujoco==4.0.1",
+    "numpy==1.26.4",
+    "mediapipe==0.10.21",
+    "opencv-contrib-python==4.11.0.86",
+    "opencv-python==4.11.0.86",
+    "scipy==1.17.1",
+    "fastapi==0.167.0",
+    "uvicorn[standard]==0.56.0",
+    "python-multipart==0.0.34",
+    "pywebview==6.2.1",
+    "pyobjc-framework-Cocoa==13.1",
+    "pyobjc-framework-WebKit==13.1",
+    "pillow==13.0.0",
+    "trimesh==5.2.4",
+    "websockets==17.4",
+    "glfw==2.11.1",
+    "mink==1.4.0",
+    "qpsolvers[daqp]==4.13.0",
+    "daqp==0.12.0",
+    "onnxruntime==1.32.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "httpx==0.29.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["studio*", "app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,45 @@
+# Virtual environments & build/cache artifacts
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Runtime logs, generated intermediates, exports & native macOS bundle
+logs/
+generated/
+exports/
+*.app/
+Robotera 仿真实验室.app/
+MUJOCO_LOG.TXT
+motions/_uploads/
+policies/_uploads/
+assets/videos/*.mp4
+
+# OS & editor junk
+.DS_Store
+*.swp
+*.swo
+
+# Large binary meshes & texture assets under models/ (keep XML/URDF/LICENSE/README manifests)
+models/**/meshes/**
+models/**/assets/**
+models/**/visual/**
+models/**/*.png
+*.stl
+*.STL
+*.obj
+*.dae
+*.glb
+*.msh
+
+# Secrets & local configuration
+.env*
+*.key
+*.pem
+*api_key*
+*secret*
+llm_config.json
