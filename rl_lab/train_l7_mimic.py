@@ -1131,6 +1131,38 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     obs_var = jnp.ones((OBS_DIM,), dtype=jnp.float32)
     obs_count = jnp.float32(1e-4)
 
+    init_onnx_arg = getattr(args, "init_onnx", "")
+    if init_onnx_arg:
+        import onnx
+        from onnx import numpy_helper
+
+        init_onnx_path = Path(init_onnx_arg).resolve()
+        if not init_onnx_path.is_file():
+            raise FileNotFoundError(f"Init ONNX not found: {init_onnx_path}")
+        model_onnx = onnx.load(str(init_onnx_path))
+        init_map = {t.name: numpy_helper.to_array(t) for t in model_onnx.graph.initializer}
+        loaded_layers = []
+        idx = 0
+        while f"W_{idx}" in init_map and f"b_{idx}" in init_map:
+            loaded_layers.append((jnp.asarray(init_map[f"W_{idx}"], dtype=jnp.float32), jnp.asarray(init_map[f"b_{idx}"], dtype=jnp.float32)))
+            idx += 1
+        if len(loaded_layers) != len(params["actor"]):
+            raise ValueError(f"Init ONNX layer count mismatch: {len(loaded_layers)} vs {len(params['actor'])}")
+        params = {
+            "actor": loaded_layers,
+            "critic": params["critic"],
+            "log_std": jnp.full((ACTION_DIM,), float(getattr(args, "init_log_std", -1.6)), dtype=jnp.float32),
+        }
+        obs_mean = jnp.asarray(init_map["obs_mean"], dtype=jnp.float32)
+        inv_std_np = np.maximum(np.asarray(init_map["obs_inv_std"], dtype=np.float32), 1e-6)
+        obs_var = jnp.asarray(np.maximum((1.0 / inv_std_np) ** 2 - 1e-6, 1e-6), dtype=jnp.float32)
+        obs_count = jnp.float32(1e6)
+        print(
+            f"[WarmStart] Loaded actor ({len(loaded_layers)} layers) + RunningMeanStd from {init_onnx_path.name} "
+            f"(init_log_std={float(getattr(args, 'init_log_std', -1.6)):.2f}, critic_warmup={int(getattr(args, 'critic_warmup', 0))})",
+            flush=True,
+        )
+
     def normalize_obs(obs: jax.Array, mean: jax.Array, var: jax.Array) -> jax.Array:
         return jnp.clip((obs - mean) / jnp.sqrt(jnp.maximum(var, 0.0) + 1e-6), -10.0, 10.0)
 
@@ -1197,6 +1229,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         traj: Any,
         last_val: jax.Array,
         lr: jax.Array,
+        actor_lr_scale: jax.Array,
         rng: jax.Array,
     ):
         obs_b, act_b, logp_b, val_b, rew_b, term_b, done_b, _ = traj
@@ -1270,7 +1303,11 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 critic_g = _clip_tree_norm(grads["critic"], 1.0)
                 grads = {"actor": actor_g["actor"], "log_std": actor_g["log_std"], "critic": critic_g}
                 updates, os2 = optimizer.update(grads, os2, p2)
-                updates = jax.tree.map(lambda u: -lr * u, updates)
+                updates = {
+                    "actor": jax.tree.map(lambda u: -lr * actor_lr_scale * u, updates["actor"]),
+                    "log_std": -lr * actor_lr_scale * updates["log_std"],
+                    "critic": jax.tree.map(lambda u: -lr * u, updates["critic"]),
+                }
                 p2 = optax.apply_updates(p2, updates)
                 return (p2, os2), (loss, *aux)
 
@@ -1318,8 +1355,9 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         env_state, obs, rng, traj, last_val = collect_rollout(
             mjx_model_active, params, obs_mean, obs_var, env_state, obs, rng
         )
+        actor_lr_scale = 0.0 if it <= int(getattr(args, "critic_warmup", 0)) else 1.0
         params, opt_state, rng, stats = ppo_update(
-            params, opt_state, obs_mean, obs_var, traj, last_val, jnp.float32(cur_lr), rng
+            params, opt_state, obs_mean, obs_var, traj, last_val, jnp.float32(cur_lr), jnp.float32(actor_lr_scale), rng
         )
         obs_mean, obs_var, obs_count = update_rms(obs_mean, obs_var, obs_count, traj[0])
         jax.block_until_ready(params)
@@ -1337,10 +1375,11 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         fps = steps_this_iter / dt_it
 
         loss_val, pg_loss, v_loss, entropy, approx_kl = [float(x) for x in stats]
-        if approx_kl > desired_kl * 2.0:
-            cur_lr = max(1e-5, cur_lr / 1.5)
-        elif approx_kl < desired_kl * 0.5 and approx_kl > 0.0:
-            cur_lr = min(3e-3, cur_lr * 1.5)
+        if actor_lr_scale > 0.0:
+            if approx_kl > desired_kl * 2.0:
+                cur_lr = max(1e-5, cur_lr / 1.5)
+            elif approx_kl < desired_kl * 0.5 and approx_kl > 0.0:
+                cur_lr = min(3e-3, cur_lr * 1.5)
 
         info = traj[7]
         done_sum = float(jnp.sum(info["done"]))
@@ -1592,6 +1631,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=42, help="Random seed")
     p.add_argument("--log-every", type=int, default=5, help="Log every N iterations")
     p.add_argument("--reward-config", type=str, default="", help="Optional JSON reward config override (LLM-Eureka)")
+    p.add_argument("--init-onnx", type=str, default="", help="Optional ONNX actor+RMS checkpoint for warm-start PPO")
+    p.add_argument("--init-log-std", type=float, default=-1.6, help="Initial action log_std when warm-starting")
+    p.add_argument("--critic-warmup", type=int, default=0, help="Initial iters updating critic only during warm-start")
     p.add_argument("--policy-id", type=str, default="", help="Exported policy_id")
     p.add_argument("--policy-name", type=str, default="", help="Human-readable policy name")
     p.add_argument("--out-dir", type=str, default=str(THIS_DIR / "outputs" / "l7_shanshenbu_v1"), help="Output dir")
