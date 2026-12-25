@@ -47,5 +47,7 @@ models/**/*.png
 *secret*
 llm_config.json
 
-# Local-only project story (desensitized portfolio notes)
+# Local-only project story (desensitized portfolio notes) & internal working logs
 PROJECT_STORY.md
+WORKFLOW.md
+docs/STUDIO_V3_LIGHT_REDESIGN_202612.md
