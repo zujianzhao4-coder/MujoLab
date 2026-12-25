@@ -1,0 +1,68 @@
+{
+  "policy_id": "go2_trot_v1",
+  "model_id": "unitree_go2",
+  "robot_mass_kg": 15.206,
+  "cmd_vel": {
+    "vx": 0.6,
+    "vy": 0.0,
+    "yaw_rate": 0.0
+  },
+  "unperturbed": {
+    "survived_steps": 500,
+    "target_steps": 500,
+    "survived_sec": 10.0,
+    "target_sec": 10.0,
+    "survived_full": true,
+    "fell": false,
+    "mean_tilt_deg": 4.29,
+    "max_tilt_deg": 8.86,
+    "mean_base_z": 0.3204,
+    "mean_v_fwd": 0.6274,
+    "abs_vfwd_err_mps": 0.0274,
+    "mean_vel_err_mps": 0.0577,
+    "mean_slip_mm_s": 202.2,
+    "max_foot_h_m": 0.1288,
+    "torque_rms_nm": 6.84,
+    "peak_torque_nm": 19.88,
+    "torque_sat_pct": 0.0
+  },
+  "max_lateral_push_n": 80.0,
+  "push_sweep": [
+    {
+      "force_n": 20.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 40.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 60.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 80.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 100.0,
+      "forward_ok": true,
+      "lateral_ok": false,
+      "both_ok": false
+    },
+    {
+      "force_n": 120.0,
+      "forward_ok": true,
+      "lateral_ok": false,
+      "both_ok": false
+    }
+  ]
+}

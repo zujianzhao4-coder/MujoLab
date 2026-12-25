@@ -323,6 +323,7 @@ class PolicyRunner:
         self._upper_qpos_idx: np.ndarray = np.zeros(0, dtype=int)
         self._upper_dof_idx: np.ndarray = np.zeros(0, dtype=int)
         self._upper_default: np.ndarray = np.zeros(0, dtype=np.float64)
+        self._upper_act_position_mode: np.ndarray = np.zeros(0, dtype=bool)
         self._act_position_mode: np.ndarray = np.zeros(0, dtype=bool)
         self._default_dof: np.ndarray = np.zeros(0, dtype=np.float64)
         self._kps: np.ndarray = np.zeros(0, dtype=np.float64)
@@ -815,6 +816,14 @@ class PolicyRunner:
         self._upper_act_idx = np.asarray(upper_acts, dtype=int)
         self._upper_qpos_idx = np.asarray(upper_q, dtype=int)
         self._upper_dof_idx = np.asarray(upper_d, dtype=int)
+        self._upper_act_position_mode = np.asarray(
+            [
+                int(m.actuator_gaintype[a]) == int(mujoco.mjtGain.mjGAIN_FIXED)
+                and int(m.actuator_biastype[a]) == int(mujoco.mjtBias.mjBIAS_AFFINE)
+                for a in upper_acts
+            ],
+            dtype=bool,
+        )
 
         pos_mode = []
         for a in self._act_idx:
@@ -1247,7 +1256,10 @@ class PolicyRunner:
                         uq = d.qpos[self._upper_qpos_idx]
                         udq = d.qvel[self._upper_dof_idx]
                         for i, act_id in enumerate(self._upper_act_idx):
-                            val = (self._upper_default[i] - uq[i]) * 80.0 - udq[i] * 4.0
+                            if self._upper_act_position_mode[i]:
+                                val = float(self._upper_default[i])
+                            else:
+                                val = (self._upper_default[i] - uq[i]) * 80.0 - udq[i] * 4.0
                             if bool(m.actuator_ctrllimited[act_id]):
                                 lo, hi = float(m.actuator_ctrlrange[act_id, 0]), float(m.actuator_ctrlrange[act_id, 1])
                                 val = max(lo, min(hi, val))
@@ -1450,7 +1462,8 @@ class PolicyRunner:
         base_z = float(d.xpos[self._base_body_id, 2]) if finite else 0.0
         rpy = _quat_wxyz_to_euler(self._read_quat()) if finite else np.zeros(3, dtype=np.float32)
         contacts = self._detect_foot_contacts() if finite else [False, False]
-        fell = (not finite) or (base_z < 0.45) or (abs(float(rpy[0])) > 1.2) or (abs(float(rpy[1])) > 1.2)
+        fall_min_z = float(self._meta.get("fall_min_z") if self._meta.get("fall_min_z") is not None else 0.45)
+        fell = (not finite) or (base_z < fall_min_z) or (abs(float(rpy[0])) > 1.2) or (abs(float(rpy[1])) > 1.2)
 
         v_fwd, v_lat, yaw_rate = 0.0, 0.0, 0.0
         torque_rms, peak_torque, sat_pct = 0.0, 0.0, 0.0
@@ -1653,8 +1666,15 @@ class PolicyRunner:
                 m.geom_friction[gid, 0] = mu
                 m.geom_priority[gid] = 1
         if 0 < self._payload_body_id < m.nbody and self._base_payload_mass > 0.0:
-            m.body_mass[self._payload_body_id] = self._base_payload_mass + float(self._env["payload_kg"])
-            mujoco.mj_setConst(m, d)
+            new_mass = self._base_payload_mass + float(self._env["payload_kg"])
+            if abs(float(m.body_mass[self._payload_body_id]) - new_mass) > 1e-9:
+                m.body_mass[self._payload_body_id] = new_mass
+                qpos_bak = d.qpos.copy()
+                qvel_bak = d.qvel.copy()
+                mujoco.mj_setConst(m, d)
+                d.qpos[:] = qpos_bak
+                d.qvel[:] = qvel_bak
+                mujoco.mj_forward(m, d)
         mujoco.mj_collision(m, d)
 
     def set_environment(
