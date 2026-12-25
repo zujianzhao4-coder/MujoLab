@@ -2,7 +2,7 @@
 
 MuJoCo 4.x robotics simulation workbench with a 60Hz Three.js viewport, GMR video motion retargeting, interactive Mink QP-IK, MJX & PyTorch mjlab RL training, Sim2Real deployment verification, native ACP agent runtime, integrated IDE PTY terminal, and a 31-tool stdio MCP server.
 
-[中文文档 (README.md)](README.md) · [Architecture](docs/ARCHITECTURE.md) · [API Contract](docs/API_CONTRACT.md) · [Research Benchmarks](docs/RESEARCH_BENCHMARKS.md) · [Third-Party Licenses](docs/THIRD_PARTY_LICENSES.md) · [Changelog](CHANGELOG.md)
+[中文文档 (README.md)](README.md) · [Technical Paper (PDF)](docs/paper/mujolab_bench_paper.pdf) · [Benchmark Report](docs/BENCHMARK_REPORT.md) · [Architecture](docs/ARCHITECTURE.md) · [API Contract](docs/API_CONTRACT.md) · [Research Benchmarks](docs/RESEARCH_BENCHMARKS.md) · [Third-Party Licenses](docs/THIRD_PARTY_LICENSES.md) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -105,17 +105,28 @@ The frontend (`frontend/` -> `web/`) uses React 19, TypeScript, Vite, and Three.
 
 ---
 
-## Flagship Pretrained RL Policies (5 Curated Demos in `policies/`, Built-In Legacy Pruner)
+## Cross-Embodiment Pretrained RL Portfolio (8 Curated ONNX Policies in `policies/`)
 
-Only the latest verified flagship ONNX policy per skill family is kept under `policies/` to avoid local clutter. Users can delete any policy or prune superseded versions with one click from the UI (`RL Lab -> Prune Legacy` or the Sim2Sim player delete button) or via `DELETE /api/policy/{id}` and `POST /api/policy/prune`:
+MujoLab ships 8 verified ONNX policies spanning `robotera_l7`, `robotera_xbot_l`, `unitree_g1`, and `unitree_go2`. Full multi-seed ablations, biomechanical scaling, and Real2Sim SysID results appear in the [Benchmark Report](docs/BENCHMARK_REPORT.md) and [Technical Paper (PDF)](docs/paper/mujolab_bench_paper.pdf). Legacy versions can be deleted or pruned via UI, `DELETE /api/policy/{id}`, or `POST /api/policy/prune`:
 
 | `policy_id` | Robot & DoF | Task & Training Setup | Verified Metrics |
 | :--- | :--- | :--- | :--- |
-| **`l7_athletic_jump_v1`** | `robotera_l7` · 29-DoF | Deep countermovement squat + ballistic two-foot vertical jump + soft landing + V-raise (BeyondMimic + `condim=4` + friction DR) | **2 full consecutive cycles (`9.6s`) zero falls**; **both feet airborne `20.5 cm`** (`0.33s` hang-time/jump, `40.4 cm` vertical excursion); **`17.4 mm/s` nominal slip**; **`μ=0.25` wet-tile jump PASS (`33.9 mm/s`)**; **`120N` push** |
-| **`l7_shanshenbu_v5`** | `robotera_l7` · 29-DoF | Zero-skating all-terrain flash-step BeyondMimic (`condim=4` torsional friction + 4-corner sole L1/L2 slip, twist & contact-phase match + friction DR `μ∈[0.22,1.2]`, 360 iter / 17.7M steps) | **Foot skating cut by 54.7% (`220.1 → 99.65 mm/s`)**; **5/5 Stress QA `89.9/100 READY`** (incl. `μ=0.25` wet tile & `+8 kg` payload); lower/upper RMSE `4.26° / 5.16°`, `11.19 cm` right-foot lift (`92.8%`), `0.571 m` lateral travel (`108.8%`); Playground Showdown **`90.3/100`**; `120N` push |
-| **`l7_walk_v3`** | `robotera_l7` · 12-DoF | All-terrain walking (friction DR `μ∈[0.22,1.2]` + Sim2Real DR, 420 iter / 20.6M steps) | **5/5 Stress QA `84.9/100 READY`**; real `μ=0.25` wet tile `0.547 m/s` zero falls; `180N` omnidirectional push |
-| **`l7_stand_v1`** | `robotera_l7` · 12-DoF | True-gravity push-resistant standing (120 iter / 5.9M steps) | **5/5 Stress QA `97.6/100 READY`**; `2.5°` nominal max tilt, `0%` torque saturation, `180N` push |
-| `xbot_l_walk_v1` | `robotera_xbot_l` · 12-DoF | Upstream bipedal walking (`roboterax/humanoid-gym` BSD-3-Clause, `100 Hz`) | 15-frame stack (`obs_dim=705`), `humanoid_gym` cross-embodiment reference |
+| **`l7_kungfu_kick_v1`** | `robotera_l7` · 29-DoF | Dual single-leg high kicks (TPU v5e-1, 560 iter / 27.5M steps, CG 6/6, `matmul=highest`) | **Right `65.83 cm` (`100.7%`), Left `64.05 cm` (`100.2%`)**; **`27.66 mm/s` slip** (`31.78` over 12s); **5/5 Stress `96.4/100` · 7/7 READY**; ONNX `|Δ|=1.43e-6` |
+| **`l7_athletic_jump_v1`** | `robotera_l7` · 29-DoF | Deep squat + ballistic vertical jump (BeyondMimic + `condim=4` + DR) | **2 cycles (`9.6s`) zero falls**; **both feet airborne `20.48 cm`** (`0.33s`/jump); **`14.31 mm/s` slip**; **6/7 BLOCKED** (`+8 kg` fell at `3.34s`) |
+| **`l7_shanshenbu_v5`** | `robotera_l7` · 29-DoF | Zero-skating flash-step (`condim=4` + 4-corner anti-skate + DR, 360 iter / 17.7M steps) | **Slip cut 54.7% (`220.1 → 99.65 mm/s`)**; **5/5 Stress `89.9/100` · 7/7 READY**; `6/6` friction & `4/4` payload; **`330.0 N`** mean 8-dir push |
+| **`l7_walk_v3`** | `robotera_l7` · 12-DoF | All-terrain walking (420 iter / 20.6M steps, L4 GPU) | **5/5 Stress `84.9/100` · 7/7 READY**; `priority=2` `μ=0.25` pass; `CoT+ = 0.662`; `180 N` push |
+| **`l7_stand_v1`** | `robotera_l7` · 12-DoF | True-gravity push-resistant standing (120 iter / 5.9M steps) | **5/5 Stress `97.6/100` · 7/7 READY**; `2.74°` max tilt; `150 N` push |
+| **`go2_trot_v1`** | `unitree_go2` · 12-DoF | Quadruped trot (T4, 450 iter / 22.1M steps, `51,895 FPS`) | **5/5 Stress READY · 7/7 READY**; `μ=0.12` pass; **`1.137 N·s/kg`** impulse; ONNX `|Δ|=1.59e-6` |
+| **`g1_walk_v1`** | `unitree_g1` · 12-act. | Two-stage compact humanoid walk (T4, 580 iter / 28.5M steps, `11,742 FPS`) | **5/5 Stress READY** (`|Δv|=0.012 m/s`, `μ=0.12` pass); Gate **5/7** (vector `action_scale` & high-gain sat. warning) |
+| `xbot_l_walk_v1` | `robotera_xbot_l` · 12-DoF | Upstream bipedal walk (`roboterax/humanoid-gym`, `100 Hz`) | 15-frame stack (`obs_dim=705`), reference (`incomplete 3/7`) |
+
+### Key Benchmark Highlights
+
+- **4×3 Multi-Seed Contact Ablation (`141.6M` steps, `612` Full-STL rollouts)**: Enabling `condim=4` alone yields zero slip reduction (`303.3` vs `302.7 mm/s`, `+0.2%`). Adding four-corner sole anti-skate and twist penalties cuts slip by **`-64.3%`** (`108.0 mm/s`) and twist by **`-32.1%`**. Full domain randomization boosts 24-cell OOD friction-payload survival from `56.9%` to **`84.7%`** (`+27.8 pp`), reaching `100%` on ice (`μ=0.15`) and wet marble (`μ=0.22/+12 kg`).
+- **15-Trial Real2Sim SysID**: Bounded trust-region optimization cuts held-out joint RMSE by a median of **`-95.6%`** on `unitree_go2` (`13.85° → 0.62°`, `12/15` exact delay recovery) and quantifies open-loop zero-damping degradation on `robotera_l7` (`-49.7%`, `7/15` lag match).
+
+![MujoLab Multi-Seed Contact Ablation](docs/paper/figures/fig2_ablation_learning_curves.png)
+![MujoLab Cross-Embodiment Biomechanics](docs/paper/figures/fig5_cross_embodiment_biomechanics.png)
 
 ---
 

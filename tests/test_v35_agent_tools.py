@@ -292,7 +292,7 @@ def test_new_research_executors_and_stress_persistence(
         assert mjcf["ok"] is True
         assert mjcf["verdict"] == "HEALTHY"
 
-        contract = executor.execute("audit_sim2sim_contract", {"run_id": "l7_walk_v1"})
+        contract = executor.execute("audit_sim2sim_contract", {"run_id": "l7_walk_v3"})
         assert contract["ok"] is True
         assert contract["aligned"] is True
 
@@ -321,14 +321,14 @@ def test_new_research_executors_and_stress_persistence(
         assert bad_ref["ok"] is False
 
         # 6. compare_rl_runs (delegates to RLTrainingManager.compare_runs, and verify fallback too)
-        cmp_res = executor.execute("compare_rl_runs", {"run_ids": ["l7_walk_v1", "l7_stand_v1"]})
+        cmp_res = executor.execute("compare_rl_runs", {"run_ids": ["l7_walk_v3", "l7_stand_v1"]})
         assert cmp_res["ok"] is True
-        assert cmp_res["run_ids"] == ["l7_walk_v1", "l7_stand_v1"]
+        assert cmp_res["run_ids"] == ["l7_walk_v3", "l7_stand_v1"]
         assert len(cmp_res["runs"]) == 2
         assert "changed_weights" in cmp_res or "reward_config_diff" in cmp_res
         assert "best_run_id" in cmp_res or "recommended_run_id" in cmp_res
 
-        fb_res = executor._compare_rl_runs_fallback(["l7_walk_v1", "l7_stand_v1"])
+        fb_res = executor._compare_rl_runs_fallback(["l7_walk_v3", "l7_stand_v1"])
         assert fb_res["ok"] is True
         assert fb_res["source"] == "local_fallback"
         assert "reward_config_diff" in fb_res
@@ -501,7 +501,7 @@ def test_offline_copilot_dispatches_real_research_tools(
         # 1a. check_sim2real_readiness (legacy alias input still triggers tool, output uses plain engineering Chinese)
         events_s2r = list(
             nl.stream_chat_with_tools(
-                messages=[{"role": "user", "content": "对 l7_walk_v1 做 Sim2Real 就绪门禁体检"}],
+                messages=[{"role": "user", "content": "对 l7_walk_v3 做 Sim2Real 就绪门禁体检"}],
                 state=st,
                 use_llm=False,
             )
@@ -511,7 +511,7 @@ def test_offline_copilot_dispatches_real_research_tools(
         done_ev = next(e for e in events_s2r if e.get("type") == "done")
         assert "check_sim2real_readiness" in tool_names
         assert any(rc["card_type"] == "sim2real_readiness" and rc["tool"] == "check_sim2real_readiness" for rc in rich_cards)
-        assert "l7_walk_v1" in done_ev["reply"]
+        assert "l7_walk_v3" in done_ev["reply"]
         assert "我是离线模式下的 AI 仿真助手" not in done_ev["reply"]
         for term in banned_jargon:
             assert term not in done_ev["reply"]
@@ -519,7 +519,7 @@ def test_offline_copilot_dispatches_real_research_tools(
         # 1b. check_sim2real_readiness (natural engineering phrase)
         events_s2r_nat = list(
             nl.stream_chat_with_tools(
-                messages=[{"role": "user", "content": "对 l7_walk_v1 做部署检查"}],
+                messages=[{"role": "user", "content": "对 l7_walk_v3 做部署检查"}],
                 state=st,
                 use_llm=False,
             )
@@ -854,7 +854,7 @@ def test_cli_bridge_rich_cards_workspace_context_and_external_order(tmp_path: Pa
             r_nl = client.post(
                 "/api/nl/chat/stream",
                 json={
-                    "message": "对 l7_walk_v1 做 Sim2Real 就绪门禁体检",
+                    "message": "对 l7_walk_v3 做 Sim2Real 就绪门禁体检",
                     "use_llm": False,
                     "workspace_context": ws,
                 },
@@ -880,7 +880,7 @@ def test_real_sweep_and_mcp_multimodal_integration(tmp_path: Path) -> None:
         assert mjcf["ok"] is True
         assert mjcf["grade"] in ("A", "B", "C", "F")
 
-        contract = ex.execute("audit_sim2sim_contract", {"run_id": "l7_walk_v1"})
+        contract = ex.execute("audit_sim2sim_contract", {"run_id": "l7_walk_v3"})
         assert contract["ok"] is True
         assert "checks" in contract
 
@@ -967,7 +967,7 @@ def test_backend_user_facing_copy_has_no_jargon() -> None:
         assert term not in cli_blob, f"Found banned term {term!r} in cli_bridge"
 
     # 3. Real Sim2Real readiness reports across ready/conditional, blocked, and incomplete policies
-    for run_id in ("l7_walk_v1", "l7_shanshenbu_v2", "xbot_l_walk_v1"):
+    for run_id in ("l7_walk_v3", "l7_athletic_jump_v1", "xbot_l_walk_v1"):
         rep = evaluate_sim2real_readiness(run_id)
         rep_blob = json.dumps(rep, ensure_ascii=False)
         for term in banned:

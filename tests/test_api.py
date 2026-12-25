@@ -45,10 +45,10 @@ def test_models_grouped_in_four_categories(client: TestClient) -> None:
     res = client.get("/api/models")
     assert res.status_code == 200
     body = res.json()
-    assert body["count"] == 21
+    assert body["count"] == 22
     categories = {c["key"]: c for c in body["categories"]}
-    assert set(categories) == {"robotera", "humanoid", "hand_arm", "quadruped_fun"}
-    assert sum(c["count"] for c in categories.values()) == 21
+    assert set(categories) == {"robotera", "humanoid", "hand_arm", "quadruped_fun", "custom"}
+    assert sum(c["count"] for c in categories.values()) == 22
     first = body["models"][0]
     for key in ("id", "name", "category", "dof", "nq", "nu", "description", "model_path"):
         assert key in first

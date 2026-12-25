@@ -60,21 +60,21 @@ def _assert_clean_gate_displays(report: dict) -> None:
 
 
 def test_sim2real_blocks_not_ready_and_fell_stress_scenarios(tmp_path: Path) -> None:
-    # Real policy l7_shanshenbu_v2: stress_test.json has verdict=NOT_READY and latency_20ms fell at 2.56s
-    shan2 = evaluate_sim2real_readiness("l7_shanshenbu_v2")
-    gates2 = {g["id"]: g for g in shan2["gates"]}
-    assert gates2["disturbance_robustness"]["status"] == "fail"
-    assert gates2["disturbance_robustness"]["fix_action"] == "run_stress"
-    assert len(gates2["disturbance_robustness"]["measured"]["fallen_scenarios"]) >= 1
-    assert shan2["verdict"] == "blocked"
-    assert shan2["ready"] is False
-    _assert_clean_gate_displays(shan2)
+    # Real policy l7_athletic_jump_v1: stress_test.json has verdict=NOT_READY and +8 kg payload fell at 3.34s
+    jump = evaluate_sim2real_readiness("l7_athletic_jump_v1")
+    jump_gates = {g["id"]: g for g in jump["gates"]}
+    assert jump_gates["disturbance_robustness"]["status"] == "fail"
+    assert jump_gates["disturbance_robustness"]["fix_action"] == "run_stress"
+    assert len(jump_gates["disturbance_robustness"]["measured"]["fallen_scenarios"]) >= 1
+    assert jump["verdict"] == "blocked"
+    assert jump["ready"] is False
+    _assert_clean_gate_displays(jump)
 
-    # Real policy l7_walk_v1: both evals exist, 5/5 stress upright, velocity_tracking warn -> conditional & ready=True
-    walk = evaluate_sim2real_readiness("l7_walk_v1")
+    # Real policy l7_walk_v3: both evals exist, 5/5 stress upright -> ready & ready=True
+    walk = evaluate_sim2real_readiness("l7_walk_v3")
     walk_gates = {g["id"]: g for g in walk["gates"]}
     assert walk_gates["disturbance_robustness"]["status"] == "pass"
-    assert walk["verdict"] == "conditional"
+    assert walk["verdict"] == "ready"
     assert walk["ready"] is True
     _assert_clean_gate_displays(walk)
 
@@ -88,7 +88,7 @@ def test_sim2real_blocks_not_ready_and_fell_stress_scenarios(tmp_path: Path) -> 
     _assert_clean_gate_displays(xbot)
 
     # Synthetic policy: explicit fell=True on one scenario must FAIL Gate 6 even if 4/5 passed & verdict != NOT_READY
-    src_dir = ROOT_DIR / "rl_lab" / "outputs" / "l7_walk_v1"
+    src_dir = ROOT_DIR / "policies" / "l7_walk_v3"
     syn_dir = tmp_path / "syn_fell_stress"
     syn_dir.mkdir()
     (syn_dir / "policy.onnx").write_bytes((src_dir / "policy.onnx").read_bytes())
@@ -170,12 +170,12 @@ def test_sim2real_blocks_not_ready_and_fell_stress_scenarios(tmp_path: Path) -> 
     assert ready_rep["summary"]["warn_count"] == 0
 
     # Export manifest must include mujoco_version inside physics_fingerprint
-    exp = export_sim2real_bundle("l7_walk_v1", target_sdk="generic_onnx", exports_dir=tmp_path)
+    exp = export_sim2real_bundle("l7_walk_v3", target_sdk="generic_onnx", exports_dir=tmp_path)
     with zipfile.ZipFile(exp["path"], "r") as zf:
         manifest = json.loads(zf.read("deploy_manifest.json").decode("utf-8"))
     assert "physics_fingerprint" in manifest
     assert manifest["physics_fingerprint"]["mujoco_version"] not in ("", "unknown", "unavailable")
-    assert manifest["readiness_gate"]["verdict"] == "conditional"
+    assert manifest["readiness_gate"]["verdict"] == "ready"
 
 
 # ----------------------------------------------------------------------
@@ -316,8 +316,8 @@ def test_audit_mjcf_asset_and_sim2sim_contract(tmp_path: Path) -> None:
         with pytest.raises(ValueError):
             audit_mjcf_asset(bad)
 
-    # Sim2Sim contract audit on l7_walk_v1 must pass zero-action + joint-order alignment
-    c_audit = audit_sim2sim_contract("l7_walk_v1")
+    # Sim2Sim contract audit on l7_walk_v3 must pass zero-action + joint-order alignment
+    c_audit = audit_sim2sim_contract("l7_walk_v3")
     assert c_audit["ok"] is True
     assert c_audit["passed"] is True
     chk_map = {c["id"]: c for c in c_audit["checks"]}
@@ -329,7 +329,7 @@ def test_audit_mjcf_asset_and_sim2sim_contract(tmp_path: Path) -> None:
     assert c_audit["physics_fingerprint"]["mujoco_version"] not in ("", "unknown")
 
     # Broken buzzing PD gains must trip zero_action_hold_probe
-    src_dir = ROOT_DIR / "rl_lab" / "outputs" / "l7_walk_v1"
+    src_dir = ROOT_DIR / "policies" / "l7_walk_v3"
     bad_dir = tmp_path / "l7_buzz_bad"
     bad_dir.mkdir()
     (bad_dir / "policy.onnx").write_bytes((src_dir / "policy.onnx").read_bytes())
@@ -387,8 +387,8 @@ def test_unified_rl_export_and_compare_runs(tmp_path: Path) -> None:
     mgr = RLTrainingManager(root_dir=ROOT_DIR)
 
     # Unified export routes through sim2real.export_sim2real_bundle & runs cleanly via --self-test
-    fname, zbytes = mgr.export_deploy_bundle("l7_walk_v1")
-    assert fname == "l7_walk_v1_deploy_bundle.zip"
+    fname, zbytes = mgr.export_deploy_bundle("l7_walk_v3")
+    assert fname == "l7_walk_v3_deploy_bundle.zip"
     extract_dir = tmp_path / "unified_bundle"
     with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
         names = set(zf.namelist())
@@ -422,14 +422,15 @@ def test_unified_rl_export_and_compare_runs(tmp_path: Path) -> None:
     assert out["watchdog_verified"] is True
 
     # compare_runs computes RewardConfig diffs + side-by-side metrics
-    cmp_res = mgr.compare_runs(["l7_shanshenbu_v1", "l7_shanshenbu_v2"])
+    cmp_res = mgr.compare_runs(["l7_shanshenbu_v5", "l7_athletic_jump_v1"])
     assert cmp_res["ok"] is True
     assert cmp_res["count"] == 2
-    assert cmp_res["run_ids"] == ["l7_shanshenbu_v1", "l7_shanshenbu_v2"]
+    assert cmp_res["run_ids"] == ["l7_shanshenbu_v5", "l7_athletic_jump_v1"]
     assert len(cmp_res["changed_weights"]) >= 1
-    assert set(cmp_res["metric_comparison"]["sim2real_verdict"].keys()) == {"l7_shanshenbu_v1", "l7_shanshenbu_v2"}
-    assert cmp_res["metric_comparison"]["sim2real_verdict"]["l7_shanshenbu_v2"] == "blocked"
-    assert cmp_res["best_run_id"] in ("l7_shanshenbu_v1", "l7_shanshenbu_v2")
+    assert set(cmp_res["metric_comparison"]["sim2real_verdict"].keys()) == {"l7_shanshenbu_v5", "l7_athletic_jump_v1"}
+    assert cmp_res["metric_comparison"]["sim2real_verdict"]["l7_shanshenbu_v5"] == "ready"
+    assert cmp_res["metric_comparison"]["sim2real_verdict"]["l7_athletic_jump_v1"] == "blocked"
+    assert cmp_res["best_run_id"] in ("l7_shanshenbu_v5", "l7_athletic_jump_v1")
 
     with pytest.raises(ValueError):
-        mgr.compare_runs(["l7_walk_v1"])
+        mgr.compare_runs(["l7_walk_v3"])

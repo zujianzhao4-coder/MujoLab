@@ -1,0 +1,412 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[letterpaper,top=0.55in,bottom=0.56in,left=0.58in,right=0.58in,columnsep=0.22in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathptmx}
+\usepackage[scaled=0.90]{helvet}
+\usepackage{courier}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{cite}
+\usepackage{titlesec}
+\usepackage[font=footnotesize,labelfont=bf,labelsep=period,skip=4pt]{caption}
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black]{hyperref}
+
+\graphicspath{{figures/}}
+
+% IEEE-style section typography
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\Alph{subsection}}
+\titleformat{\section}{\normalfont\normalsize\bfseries\centering}{\thesection.}{0.5em}{\MakeUppercase}
+\titlespacing*{\section}{0pt}{10pt plus 2pt minus 2pt}{4pt}
+\titleformat{\subsection}{\normalfont\normalsize\itshape}{\thesubsection.}{0.45em}{}
+\titlespacing*{\subsection}{0pt}{7pt plus 1pt minus 1pt}{2.5pt}
+
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0pt}
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\floatsep}{5pt plus 2pt minus 1pt}
+\setlength{\intextsep}{6pt plus 2pt minus 1pt}
+\setlength{\abovecaptionskip}{2.5pt}
+\setlength{\belowcaptionskip}{1pt}
+\setlength{\emergencystretch}{1.5em}
+
+\newcommand{\mujolab}{\textsc{MujoLab-Bench}}
+\newcommand{\condim}{\texttt{condim}}
+\newcommand{\unit}[1]{\,\mathrm{#1}}
+
+\begin{document}
+
+\twocolumn[{%
+  \begin{center}
+    {\Large\bfseries MujoLab-Bench: Cross-Embodiment MJX-to-Full-STL Sim2Sim Verification,\\[2pt]
+    Torsional Contact Causal Ablation, and Real2Sim System Identification\par}
+    \vspace{8pt}
+    {\normalsize MujoLab Research Team\par}
+    {\small Open-Source Robotics Simulation \& Verification Workbench (\href{https://github.com/zujianzhao4-coder/mujolab}{github.com/zujianzhao4-coder/mujolab})\par}
+    \vspace{10pt}
+  \end{center}
+  \begin{quote}
+    \small\noindent\textbf{\textit{Abstract}---}Massively parallel JAX physics accelerators such as MuJoCo XLA (MJX) compress humanoid and quadruped reinforcement learning (RL) training from days to minutes, yet convexified solver primitives, default matrix-multiplication rounding, and single-seed evaluations frequently obscure whether policies transfer reliably to full-mesh rigid-body dynamics. We present \mujolab{}, an open-source closed-loop verification suite coupling pure-JAX MJX training on Cloud TPU~v5e-1 and NVIDIA L4/T4 GPUs to static \texttt{float32} ONNX export, unconvexified Full-STL CPU MuJoCo~4.x Sim2Sim stress testing, seven-gate Sim2Real readiness auditing, and nonlinear least-squares Real2Sim system identification (SysID). Across three robot morphologies (29-DoF Robotera~L7, 33.3\,kg Unitree~G1, and 15.2\,kg Unitree~Go2) and eight shipped ONNX policies, enforcing highest-precision JAX matmuls reduces ONNX parity error by three orders of magnitude to $\le 2.03\times10^{-6}$ while sustaining $11{,}076$--$51{,}895$ control steps/s ($110.8\text{k}$--$519.0\text{k}$ physics substeps/s). A controlled $4\times3$ multi-seed ablation ($N=12$ TPU~v5e-1 runs, $141.6\text{M}$ environment steps, $612$ deterministic Full-STL rollouts) establishes causal separation among foot-contact mechanisms: enabling \condim{}=4 torsional friction alone produces zero slip reduction ($303.3 \pm 32.1$ vs.\ $302.7 \pm 33.2\unit{mm/s}$, $+0.2\%$), adding four-corner sole anti-skate and twist penalties cuts stance slip by $64.3\%$ ($108.0 \pm 20.1\unit{mm/s}$) and yaw twist by $32.1\%$ ($11.8 \pm 2.3\unit{deg/s}$), and full domain randomization raises 24-cell out-of-distribution friction--payload survival from $56.9 \pm 2.4\%$ to $84.7 \pm 6.4\%$ ($+27.8\unit{pp}$), achieving $100\%$ survival on ice ($\mu=0.15$, $0\unit{kg}$) and wet marble ($\mu=0.22$, $+12\unit{kg}$) where unrandomized baselines collapse to $0\%$. Using the same pipeline, a 29-DoF single-leg high-kick policy (\texttt{l7\_kungfu\_kick\_v1}) achieves $65.83\unit{cm}$ right-front ($100.7\%$ reference) and $64.05\unit{cm}$ left-angled ($100.2\%$ reference) kicks with $31.78\unit{mm/s}$ skating and $7/7$ Sim2Real gates passed. Finally, 15-trial bounded trust-region SysID reduces held-out joint RMSE by a median of $95.6\%$ ($13.85^\circ \to 0.62^\circ$, mean $14.23^\circ \to 1.34^\circ$) on damped \texttt{unitree\_go2} actuators with $12/15$ exact discrete lag recovery, while quantifying open-loop identifiability degradation ($49.7\%$ median RMSE reduction, $7/15$ lag accuracy) on zero-passive-damping humanoid joints.
+  \end{quote}
+  \vspace{8pt}
+}]
+
+% ==========================================================================
+\section{Introduction}
+% ==========================================================================
+Accelerator-resident rigid-body simulators have reshaped legged robot learning~\cite{makoviychuk2021isaacgym,rudin2022walkinminutes,zakka2025playground}. By vectorizing thousands of environment instances directly inside XLA or CUDA kernels, practitioners routinely generate tens of millions of policy-gradient transitions per hour on commodity cloud GPUs and single-chip TPUs. However, high training throughput creates a persistent verification gap. Training models replace visual STL meshes with simplified collision capsules, relax solver iterations, drop default foot friction overrides, and evaluate policies inside the same numerical stack that generated the gradients. When exported to CPU rigid-body engines or physical actuators, subtle defects surface immediately: torsional foot skating during single-leg pivots, silent friction-priority overrides that mask wet-floor instability, floating-point drift between JAX and ONNX Runtime, and catastrophic failure beyond a single $20\unit{ms}$ control step of communication delay.
+
+Two recurring experimental blind spots worsen this gap. First, single-seed demonstrations conflate contact-solver capability with reward shaping and domain randomization (DR). Practitioners frequently switch from pyramidal Coulomb contact (\condim{}=3) to elliptic torsional contact (\condim{}=4) while simultaneously modifying foot-slip rewards and friction distributions, crediting the solver flag for improvements caused by kinematics or randomization. Second, qualitative pass/fail deployment claims omit actuator-identifiability tests and honest gate rejection: a high-flying jump policy that passes nominal evaluation can fail abruptly under $+8\unit{kg}$ torso loading or one step of latency.
+
+This paper introduces \mujolab{}, a unified verification framework and empirical benchmark designed around reproducible Sim2Sim fidelity, multi-seed causal attribution, and explicit Sim2Real gate auditing. Fig.~\ref{fig:arch}a summarizes the architecture: policies trained via pure-JAX PPO~\cite{schulman2017ppo} and GAE~\cite{schulman2016gae} in MJX are frozen into static \texttt{float32} ONNX graphs, replayed deterministically inside unconvexified Full-STL CPU MuJoCo~4.x~\cite{todorov2012mujoco}, evaluated across standardized friction, payload, push-impulse, and latency grids, and screened by a seven-gate Sim2Real readiness audit whose failure modes inform nonlinear least-squares Real2Sim SysID~\cite{branch1999trf}. Our empirical contributions are fourfold:
+\begin{enumerate}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{High-precision cross-embodiment pipeline:} We verify eight ONNX policies spanning three morphologies (29-DoF \texttt{robotera\_l7}, 33.3\,kg \texttt{unitree\_g1}, and 15.2\,kg \texttt{unitree\_go2}) plus the upstream \texttt{robotera\_xbot\_l} reference, showing that \texttt{JAX\_DEFAULT\_MATMUL\_PRECISION=highest} cuts JAX-to-ONNX discrepancy from $\sim1.86\times10^{-3}$ to $\le 2.03\times10^{-6}$ across TPU~v5e-1 and GPU runs (Section~\ref{sec:arch}, Section~\ref{sec:throughput}).
+  \item \textbf{Multi-seed causal contact ablation:} Across $4\times3=12$ TPU~v5e-1 training runs ($141.6\text{M}$ steps, $612$ Full-STL rollouts), we decouple \condim{}=4 torsional friction, four-corner sole anti-skate/twist penalties, and full dynamics DR. Torsional friction alone produces a null effect ($+0.2\%$ slip); four-corner sole kinematics drives the $-64.3\%$ slip and $-32.1\%$ twist reductions; DR drives the $+27.8\unit{pp}$ out-of-distribution (OOD) survival gain (Section~\ref{sec:ablation}).
+  \item \textbf{29-DoF whole-body agile skills with honest gating:} Beyond side-stepping (\texttt{l7\_shanshenbu\_v5}) and ballistic two-foot jumping (\texttt{l7\_athletic\_jump\_v1}), we train and benchmark a single-leg martial-arts high kick (\texttt{l7\_kungfu\_kick\_v1}) achieving $65.83\unit{cm}$ / $64.05\unit{cm}$ sole heights ($100.7\%$ / $100.2\%$ of reference), $31.78\unit{mm/s}$ skating, and $7/7$ Sim2Real gates, while documenting why \texttt{l7\_athletic\_jump\_v1} is genuinely blocked ($6/7$) on heavy-payload landings (Section~\ref{sec:agile}).
+  \item \textbf{Controlled cross-embodiment scaling and Real2Sim SysID:} We compare dimensionless Cost of Transport (CoT), Froude speed, mass-normalized push impulses ($J_{\max}/M$), and \texttt{priority=2} wet-floor limits across L7, G1, and Go2 (Section~\ref{sec:cross}), and characterize bounded trust-region SysID across 15 randomized trials per morphology, isolating delay--armature confounding on Go2 and zero-passive-damping divergence on open-loop L7 (Section~\ref{sec:sysid}).
+\end{enumerate}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{fig1_architecture_throughput.pdf}
+  \caption{\textbf{System architecture and cross-accelerator MJX-XLA throughput.}
+  \textbf{(a)} Closed-loop \mujolab{} pipeline connecting pure-JAX MJX training, static \texttt{float32} ONNX export with fused observation normalization ($\max|\Delta| \le 2.03\times10^{-6}$ at highest matmul precision), unconvexified Full-STL CPU MuJoCo~4.x evaluation with \texttt{priority=2} floor overrides, seven-gate Sim2Real readiness checks, and bounded trust-region Real2Sim SysID feedback.
+  \textbf{(b)} Verified steady-state control throughput (mean iterations $\ge 5$ or $\ge 10$ excluding XLA JIT compilation; physics substeps are $10\times$ at $50\unit{Hz}$ control / $2\unit{ms}$ \texttt{sim\_dt}) across Cloud TPU~v5e-1, NVIDIA L4, and NVIDIA T4 training logs stored in the repository.}
+  \label{fig:arch}
+\end{figure*}
+
+% ==========================================================================
+\section{Related Work}
+% ==========================================================================
+\textbf{Massively parallel physics for legged RL.}
+MuJoCo~\cite{todorov2012mujoco} established generalized-coordinate rigid-body simulation with smooth convex contact optimization as a robotics standard. GPU-accelerated engines such as Isaac Gym~\cite{makoviychuk2021isaacgym} and Legged Gym~\cite{rudin2022walkinminutes} unlocked thousands of parallel locomotion environments, enabling rapid zero-shot quadruped transfer. MuJoCo Playground~\cite{zakka2025playground} brought the same paradigm to JAX/XLA via MJX across GPUs and TPUs. \mujolab{} builds directly on MJX while introducing an explicit verification contract against full-mesh CPU MuJoCo~4.x, quantifying solver, batch, and precision sensitivity rather than assuming training-time parity.
+
+\textbf{Motion imitation and agile humanoid control.}
+DeepMimic~\cite{peng2018deepmimic} demonstrated that reference-state initialization (RSI) and phase-indexed tracking rewards enable physically simulated characters to master flips and kicks. Humanoid-Gym~\cite{gu2024humanoidgym} translated bipedal RL to zero-shot Sim2Real transfer on Robotera's XBot-L platform via Isaac Gym-to-MuJoCo validation, and BeyondMimic~\cite{liao2025beyondmimic} scaled unified motion-tracking rewards to agile aerial and martial-arts humanoid skills. We adopt BeyondMimic-style residual reference tracking for 29-DoF whole-body skills on Robotera~L7, augmenting it with four-corner sole kinematics, contact-phase matching, and dynamic RSI oversampling around peak single-leg kick frames.
+
+\textbf{Sim2Real adaptation and system identification.}
+Domain randomization~\cite{tobin2017dr,peng2018dynamics} widens training-time dynamics distributions to cover physical uncertainty, while Rapid Motor Adaptation~\cite{kumar2021rma} and actuator-network identification~\cite{hwangbo2019anymal} infer latent or learned motor physics from real telemetry. Complementary to online adaptation, classical bounded nonlinear least-squares identification~\cite{branch1999trf} recovers interpretable physical parameters—damping, rotor armature, Coulomb friction loss, proportional gain, and discrete communication delay—that map directly into $2\sigma$ DR bounds for subsequent training. \mujolab{} benchmarks both when this inverse problem is tightly conditioned (damped quadruped) and when open-loop zero-damping humanoids violate identifiability.
+
+% ==========================================================================
+\section{System Architecture and Methodology}\label{sec:arch}
+% ==========================================================================
+\subsection{Pure-JAX PPO, Precision Parity, and ONNX Fusion}
+All newly trained policies use a self-contained JAX/Flax actor-critic trained with PPO~\cite{schulman2017ppo}, GAE ($\lambda=0.95$, $\gamma=0.99$)~\cite{schulman2016gae}, adaptive KL learning-rate scheduling, and vectorized environment resets via \texttt{jax.vmap} and \texttt{jax.lax.scan}. Policy networks run at $50\unit{Hz}$ ($\Delta t_{\mathrm{ctrl}}=20\unit{ms}$) over $10$ physics substeps ($\Delta t_{\mathrm{sim}}=2\unit{ms}$, implicit/CG solver). Observation normalization statistics (\texttt{RunningMeanStd}) are fused directly into the exported \texttt{float32} ONNX graph as static \texttt{Sub/Div/Clip} nodes ahead of the MLP layers, guaranteeing identical preprocessing inside CPU \texttt{onnxruntime} and hardware SDK runners.
+
+We identified numerical matmul precision as a critical silent source of JAX-to-ONNX divergence. Earlier GPU exports executed under default reduced-precision tensor-core/TF32 rounding (\texttt{l7\_stand\_v1}, \texttt{l7\_walk\_v3}, \texttt{l7\_shanshenbu\_v5}) exhibit maximum action discrepancies of $9.94\times10^{-4}$ to $1.86\times10^{-3}$ between JAX and ONNX Runtime. Setting \texttt{JAX\_DEFAULT\_MATMUL\_PRECISION=highest} on TPU~v5e-1 and subsequent GPU runs collapses parity error by three orders of magnitude to $1.07\times10^{-6}$--$2.03\times10^{-6}$ across all 12 ablation checkpoints, \texttt{l7\_kungfu\_kick\_v1} ($1.43\times10^{-6}$), \texttt{l7\_athletic\_jump\_v1} ($1.19\times10^{-6}$), \texttt{g1\_walk\_v1} ($1.19\times10^{-6}$), and \texttt{go2\_trot\_v1} ($1.59\times10^{-6}$).
+
+\subsection{Cross-Embodiment Runner and Contact Contract}
+\mujolab{} decouples model physics from policy inference through a unified \texttt{PolicyRunner} driven by per-policy \texttt{policy\_meta.json} manifests. Each manifest specifies joint ordering (mapped programmatically to MuJoCo \texttt{qpos}/\texttt{qvel}/\texttt{ctrl} indices), PD stiffness/damping arrays $(k_p, k_d)$, action scales, observation adapters (\texttt{unitree\_rl\_gym}, \texttt{humanoid\_gym}, or \texttt{mimic\_tracking}), \texttt{position\_mode} flags, and morphology-scaled termination thresholds (\texttt{fall\_min\_z}: $0.15\unit{m}$ for Go2, $0.48\unit{m}$ for G1, $0.50\unit{m}$ for L7).
+
+Crucially, MuJoCo assigns contact friction between geom $a$ and geom $b$ using $\max(\mu_a, \mu_b)$ when priorities are equal. Menagerie robot collision geoms commonly carry default $\mu_{\mathrm{foot}} \approx 0.6$--$1.0$, which silently masks low floor friction during naive \texttt{geom\_friction[floor]=0.15} sweeps. Our evaluation harness enforces \texttt{floor priority=2} on every friction sweep so the ground plane overrides foot friction deterministically, ensuring true wet-marble ($\mu=0.22$) and ice ($\mu=0.15$) boundary forces.
+
+\subsection{Torsional Contact, Four-Corner Anti-Skate, and RSI}
+Foot--floor contact in MJX training uses two orthogonal layers tested causally in Section~\ref{sec:ablation}:
+\begin{itemize}
+  \setlength{\itemsep}{1.5pt}
+  \item \textbf{Contact solver layer (\condim{}=4):} Upgrades ground--foot contacts from 3-axis Coulomb pyramids (\condim{}=3, tangential sliding only) to 4-axis elliptic cones adding torsional yaw friction ($\mu_{\mathrm{spin}}=0.05$).
+  \item \textbf{Kinematic four-corner sole layer:} Tracks the minimum height $z_{\min} = \min_{c \in \{1..4\}} z_c$ of four rectangular sole corners per foot rather than the ankle origin. Whenever $z_{\min} < z_{\mathrm{th}}$ ($15\unit{mm}$), the reward applies an L2+L1 tangential slip penalty, a sole yaw-rate twist penalty, and a binary contact-phase matching bonus aligned with the reference motion:
+  \begin{align}
+    r_{\mathrm{skate}} &= w_{\mathrm{l2}}\sum_{f \in \{L,R\}} c_f \|\mathbf{v}_{f,xy}\|^2
+    + w_{\mathrm{l1}}\sum_{f} c_f \|\mathbf{v}_{f,xy}\| \nonumber \\
+    &\quad + w_{\mathrm{twist}}\sum_{f} c_f |\omega_{f,z}|
+    + w_{\mathrm{cm}} \mathbb{I}[c_f = c_f^{\mathrm{ref}}],
+  \end{align}
+  with $w_{\mathrm{l2}}, w_{\mathrm{l1}}, w_{\mathrm{twist}} < 0$ and $w_{\mathrm{cm}} > 0$.
+\end{itemize}
+For 29-DoF agile skills (\texttt{l7\_shanshenbu\_v5}, \texttt{l7\_athletic\_jump\_v1}, \texttt{l7\_kungfu\_kick\_v1}), policies take a $163$-dimensional proprioceptive plus 5-step lookahead reference observation and output residual joint targets $\mathbf{q}^{\mathrm{des}} = \mathbf{q}^{\mathrm{ref}}(t) + \alpha \mathbf{a}_t$ ($\alpha=0.35$). Reference State Initialization (RSI) samples starting phases with probability $0.85$ and boosts sampling weight by $3.2\times$--$3.5\times$ around high-curvature aerial or single-leg kick apex frames.
+
+\subsection{Seven-Gate Sim2Real Readiness Audit}
+Every policy passes through the readiness auditor (\texttt{evaluate\_sim2real\_readiness}), yielding a four-state verdict (\texttt{ready}, \texttt{conditional}, \texttt{blocked}, \texttt{incomplete}) over seven weighted gates: (1) ONNX integrity \& dummy forward finiteness ($20\%$), (2) observation/action/control-rate contract alignment ($15\%$), (3) upright stability ($20\%$), (4) velocity tracking ($10\%$), (5) torque utilization/saturation margin ($15\%$), (6) five-scenario disturbance robustness ($10\%$: nominal, lateral push, $\mu=0.25$ low friction, payload, and $+20\unit{ms}$ latency + observation noise), and (7) positive-definite PD/scaling/watchdog safety envelope ($10\%$). Any explicit fall (\texttt{fell=True}), early termination, or tilt $\ge 45^\circ$ in Gate~6 deterministically blocks deployment regardless of aggregate pass rate.
+
+% ==========================================================================
+\section{Empirical Results}
+% ==========================================================================
+All CPU Sim2Sim evaluations executed deterministically on MuJoCo~4.0.1 and ONNX Runtime~1.32.0. All statistics derive directly from the four serialized benchmark datasets in \texttt{benchmarks/results/} and the shipped policy manifests under \texttt{policies/}.
+
+\subsection{Hardware and Cross-Embodiment Throughput Scaling}\label{sec:throughput}
+Fig.~\ref{fig:arch}b and Table~\ref{tab:throughput} summarize steady-state training throughput across three cloud accelerators and three robot morphologies. Lower-DoF quadruped dynamics dominate raw parallelism: 12-DoF \texttt{unitree\_go2} attains $51{,}895\unit{ctrl\,FPS}$ ($519.0\text{k}$ physics substeps/s) on a single Tesla~T4 using just $777\unit{MB}$ VRAM ($2048$ envs, $9.2\unit{min}$ total for $22.1\text{M}$ steps). On 29-DoF \texttt{robotera\_l7}, Cloud TPU~v5e-1 reaches $14{,}116\unit{ctrl\,FPS}$ under \condim{}=3 (\texttt{C0}) and $12{,}330$--$12{,}543\unit{ctrl\,FPS}$ under \condim{}=4 (\texttt{C1--C3}), incurring only an $11.1\%$--$12.6\%$ solver overhead for torsional friction while remaining $7.7\%$--$9.6\%$ faster than NVIDIA L4 on \texttt{l7\_shanshenbu\_v5} ($11{,}448\unit{ctrl\,FPS}$). Tightening the MJX CG solver to \texttt{iterations=6, ls\_iterations=6} for high-impact single-leg kicks (\texttt{l7\_kungfu\_kick\_v1}) yields $11{,}076\unit{ctrl\,FPS}$ steady-state ($10{,}451$ wall-average including JIT), completing $27.5\text{M}$ steps in $43.9\unit{min}$. By contrast, halving batch parallelism to $1024$ envs on a T4 GPU (\texttt{l7\_athletic\_jump\_v1}) reduces throughput to $4{,}943\unit{ctrl\,FPS}$, highlighting memory-bandwidth limits for 29-DoF full-body mimic models on older GPUs.
+
+\begin{table}[!t]
+\centering
+\caption{Verified MJX-XLA Training Throughput and JAX--ONNX Parity}
+\label{tab:throughput}
+\footnotesize
+\setlength{\tabcolsep}{3.0pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llrrrc}
+\toprule
+Run / Policy & Accel. & Envs & Steps (M) & FPS$^\dagger$ & Max $|\Delta|$ \\
+\midrule
+\texttt{go2\_trot\_v1} (12-DoF)     & T4        & 2048 & 22.1 & 51,895 & $1.59\times10^{-6}$ \\
+L7 C0 \condim{}=3 (29-DoF)         & TPU v5e-1 & 2048 & 11.8 & 14,116 & $2.03\times10^{-6}$ \\
+\texttt{l7\_walk\_v3} (12-DoF)     & L4        & 2048 & 20.6 & 13,898 & $1.59\times10^{-3}$ \\
+\texttt{l7\_stand\_v1} (12-DoF)    & L4        & 2048 & 5.9  & 13,866 & $9.94\times10^{-4}$ \\
+L7 C3 \condim{}=4+DR (29-DoF)      & TPU v5e-1 & 2048 & 11.8 & 12,543 & $1.91\times10^{-6}$ \\
+L7 C1/C2 \condim{}=4 (29-DoF)      & TPU v5e-1 & 2048 & 11.8 & 12,331 & $1.91\times10^{-6}$ \\
+\texttt{g1\_walk\_v1} (12-act.)    & T4        & 2048 & 28.5 & 11,742 & $1.19\times10^{-6}$ \\
+\texttt{l7\_shanshenbu\_v5}        & L4        & 2048 & 17.7 & 11,448 & $1.86\times10^{-3}$ \\
+\texttt{l7\_kungfu\_kick\_v1}      & TPU v5e-1 & 2048 & 27.5 & 11,076 & $1.43\times10^{-6}$ \\
+\texttt{l7\_athletic\_jump\_v1}    & T4        & 1024 & 6.9  & 4,943  & $1.19\times10^{-6}$ \\
+\bottomrule
+\multicolumn{6}{l}{\scriptsize $^\dagger$Steady-state env steps/s (iter $\ge 5$ or $\ge 10$; $10\times$ physics substeps at $50\unit{Hz}$).} \\
+\multicolumn{6}{l}{\scriptsize Max $|\Delta|$ reports worst-case JAX vs.\ ONNX Runtime parity across seeds.}
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Multi-Seed Torsional Contact and DR Causal Ablation}\label{sec:ablation}
+To isolate why whole-body humanoid policies skate or collapse on low-friction floors, we ran a controlled $4\times3$ factorial ablation on the 29-DoF \texttt{robotera\_l7} side-step task (\texttt{shanshenbu\_ref.npz}, cycle $7.16\unit{s}$). Four conditions were each trained across three independent random seeds ($\{0,1,2\}$) on Cloud TPU~v5e-1 for exactly $240$ PPO iterations ($11{,}796{,}480$ steps/run; $141.6\text{M}$ steps total):
+\begin{itemize}
+  \setlength{\itemsep}{1pt}
+  \item \textbf{C0 (\condim{}=3 baseline):} Pyramidal friction, no anti-skate/twist reward, nominal $\mu=0.80$, no DR.
+  \item \textbf{C1 (\condim{}=4 only):} Elliptic torsional friction enabled; identical rewards and nominal physics to C0.
+  \item \textbf{C2 (\condim{}=4 + 4-corner):} Adds the four-corner sole contact detector, L1+L2 slip, yaw-twist, and contact-phase rewards; no DR.
+  \item \textbf{C3 (Full \mujolab{} DR):} Combines C2 with randomized floor friction, actuator $k_p/k_d$ scaling, downward torso loads, lateral pushes, observation noise, and action delay.
+\end{itemize}
+Each checkpoint was evaluated deterministically in Full-STL CPU MuJoCo~4.x over nominal 1-cycle ($7.16\unit{s}$) and 2-cycle ($14.32\unit{s}$) rollouts, a $6\times4$ friction--payload grid ($\mu\in\{0.15,0.22,0.30,0.50,0.80,1.10\}$, payload $\in\{0,4,8,12\}\unit{kg}$; $288$ rollouts), a 5-level action-delay sweep ($0$--$40\unit{ms}$; $60$ rollouts), and a 4-direction push sweep ($60$--$180\unit{N}$; $240$ rollouts), totaling $612$ rollouts ($43.7\unit{s}$ wall time).
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{fig2_ablation_learning_curves.pdf}
+  \caption{\textbf{Causal decomposition of torsional contact, four-corner kinematics, and domain randomization ($N=12$ TPU~v5e-1 runs, $141.6\text{M}$ steps).}
+  \textbf{(a)} Mean $\pm 1\unit{SD}$ episode length across seeds $\{0,1,2\}$. C0--C2 converge near the $500$-step horizon by iteration 240; C3 reaches $245.9 \pm 37.9$ steps under full disturbance randomization.
+  \textbf{(b)} Nominal 1-cycle Full-STL stance foot slip (bars: mean; whiskers: $\pm 1\unit{SD}$; white markers: individual seeds). C1 yields a null change ($+0.2\%$), whereas C2 slashes slip by $-64.3\%$ ($108.0$ vs.\ $302.7\unit{mm/s}$).
+  \textbf{(c)} Sole yaw-twist rate exhibits the same causal split ($-1.8\%$ for C1 vs.\ $-32.1\%$ for C2).
+  \textbf{(d)} OOD 24-cell survival vs.\ nominal lower-joint RMSE showing C3's $+27.8\unit{pp}$ generalization jump alongside its 240-iteration nominal tracking trade-off.}
+  \label{fig:ablation}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{Controlled $4\times3$ Multi-Seed Contact and Domain Randomization Ablation on 29-DoF Robotera L7 (Full-STL MuJoCo 4.0.1, Mean $\pm$ SD, $n=3$)}
+\label{tab:ablation}
+\footnotesize
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{lccccccc}
+\toprule
+Condition (Seeds 0--2) & Train s & Slip 1-cyc (mm/s) & Twist ($^\circ$/s) & Lower RMSE ($^\circ$) & 1-cyc Surv. (\%) & OOD 24-cell (\%) & Grid Slip (mm/s) \\
+\midrule
+C0: \condim{}=3 baseline       & 849.9  & $302.69 \pm 33.19$ & $17.36 \pm 4.00$ & $3.18 \pm 0.10$ & $100.0 \pm 0.0$ & $56.94 \pm 2.41$ & $371.92 \pm 42.39$ \\
+C1: \condim{}=4 only           & 1009.3 & $303.26 \pm 32.11$ & $17.04 \pm 1.81$ & $3.16 \pm 0.20$ & $100.0 \pm 0.0$ & $55.56 \pm 9.62$ & $367.11 \pm 25.95$ \\
+C2: \condim{}=4 + 4-corner     & 1008.7 & $\mathbf{108.01 \pm 20.08}$ & $\mathbf{11.79 \pm 2.29}$ & $4.28 \pm 0.06$ & $100.0 \pm 0.0$ & $61.11 \pm 8.67$ & $\mathbf{186.95 \pm 15.53}$ \\
+C3: Full \mujolab{} DR         & 994.1  & $159.76 \pm 114.90$ & $12.99 \pm 2.25$ & $5.35 \pm 0.75$ & $66.7 \pm 57.7$ & $\mathbf{84.72 \pm 6.36}$ & $201.91 \pm 70.82$ \\
+\midrule
+$\Delta$ C1 vs.\ C0            & $+18.8\%$ & $+0.19\%$ & $-1.81\%$ & $-0.88\%$ & $0.0\unit{pp}$ & $-1.39\unit{pp}$ & $-1.29\%$ \\
+$\Delta$ C2 vs.\ C0            & $+18.7\%$ & $\mathbf{-64.32\%}$ & $\mathbf{-32.09\%}$ & $+34.34\%$ & $0.0\unit{pp}$ & $+4.17\unit{pp}$ & $\mathbf{-49.73\%}$ \\
+$\Delta$ C3 vs.\ C0            & $+17.0\%$ & $-47.22\%$ & $-25.16\%$ & $+67.99\%$ & $-33.3\unit{pp}$ & $\mathbf{+27.78\unit{pp}}$ & $-45.71\%$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation} reveal three sharply separated causal effects:
+\begin{enumerate}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{Changing the solver flag alone fails:} C1 (\condim{}=4 without kinematic shaping) increases training wall time by $18.8\%$ ($849.9 \to 1009.3\unit{s}$) yet produces statistically null changes across every metric: stance slip moves from $302.69$ to $303.26\unit{mm/s}$ ($+0.19\%$), yaw twist from $17.36^\circ/\text{s}$ to $17.04^\circ/\text{s}$ ($-1.81\%$), and OOD 24-cell survival from $56.94\%$ to $55.56\%$ ($-1.39\unit{pp}$). Torsional cone constraints expand the physically feasible contact wrench set; they do not penalize the policy for sliding inside it.
+  \item \textbf{Four-corner sole kinematics eliminates skating:} Adding the four-corner anti-skate, twist, and contact-phase terms (C2) drives a $64.32\%$ nominal slip drop ($302.69 \to 108.01\unit{mm/s}$; 2-cycle $318.90 \to 103.22\unit{mm/s}$), a $32.09\%$ yaw-twist reduction ($17.36 \to 11.79^\circ/\text{s}$), and a $49.73\%$ reduction in mean slip across all surviving OOD grid cells ($371.92 \to 186.95\unit{mm/s}$), at a modest $1.10^\circ$ lower-joint RMSE trade-off ($3.18^\circ \to 4.28^\circ$).
+  \item \textbf{Domain randomization unlocks extreme low-friction survival:} Fig.~\ref{fig:heatmaps}a--d maps the full $6\times4$ grid. C0 and C1 record $0\%$ survival across every $\mu \le 0.22$ cell. C2 survives $\mu=0.22$ only unloaded ($100\%$ at $0\unit{kg}$, dropping to $0\%$ at $+12\unit{kg}$) and fails everywhere at $\mu=0.15$. C3 lifts overall grid survival to $84.72 \pm 6.36\%$ ($+27.78\unit{pp}$ vs.\ C0), reaching $100\%$ survival on ice ($\mu=0.15$, $0$ and $+4\unit{kg}$) and across the entire $\mu=0.22$ wet-marble row including $+12\unit{kg}$ ($100\%$).
+\end{enumerate}
+
+Equally informative is what C3 reveals at the fixed 240-iteration budget. Under heavy simultaneous randomization, C3 reaches only $245.9 \pm 37.9$ training episode length at iteration 240 (versus $482.4$--$490.9$ for C0--C2; Fig.~\ref{fig:ablation}a). Consequently, nominal tracking exhibits wider variance across seeds (lower RMSE $5.35 \pm 0.75^\circ$; seed~0 terminates late at $6.22/7.16\unit{s}$, yielding $66.7\%$ 1-cycle survival, while seed~1 achieves $100\%$ survival and $67.47\unit{mm/s}$ slip—the lowest of all 12 runs). At the opposite corner ($\mu=1.10, +12\unit{kg}$), both C2 and C3 fall ($0\%$ survival), indicating that strong anti-skate penalties combined with high static friction and $+18.6\%$ extra mass over-constrain ankle recovery steps. This trade-off directly motivated our $360$-iteration production schedule for \texttt{l7\_shanshenbu\_v5} ($89.9/100$ Stress QA, $100\%$ on $6/6$ friction and $4/4$ payload sweeps) and $560$-iteration schedule for \texttt{l7\_kungfu\_kick\_v1}.
+
+Fig.~\ref{fig:heatmaps}e--f exposes a sharp control-loop latency cliff across all four conditions. At $0\unit{ms}$ and $10\unit{ms}$ (sub-step delay), C0--C2 maintain $100\%$ survival (with C2 keeping slip to $108.0 \to 134.9\unit{mm/s}$, vs.\ $302.7 \to 504.6\unit{mm/s}$ on C0). At exactly $20\unit{ms}$—one full $50\unit{Hz}$ control period—every condition drops abruptly from $100\%$ to $0\%$ survival ($6.9\%$--$13.9\%$ completion, slip surging above $1{,}900\unit{mm/s}$). Hardware deployments running $50\unit{Hz}$ humanoid RL must therefore keep end-to-end bus and inference latency below $15\unit{ms}$ or train explicitly with multi-step delay queues and longer horizon budgets (as validated in \texttt{l7\_shanshenbu\_v5} and \texttt{l7\_kungfu\_kick\_v1}, both passing the $+20\unit{ms}$ Stress QA scenario).
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{fig3_friction_payload_heatmaps.pdf}
+  \caption{\textbf{Full-STL $6\times4$ friction--payload robustness heatmaps ($288$ rollouts) and substep action-latency cliff ($60$ rollouts).}
+  \textbf{(a--d)} Seed-averaged survival rates ($n=3$ seeds/cell; \texttt{floor priority=2}) across $\mu \in \{0.15, 0.22, 0.30, 0.50, 0.80, 1.10\}$ and torso payloads $\{0,+4,+8,+12\}\unit{kg}$. Black outlines on panel~(d) highlight $\mu=0.15 / 0\unit{kg}$ (ice) and $\mu=0.22 / +12\unit{kg}$ (wet marble + heavy load), where C3 attains $100\%$ survival vs.\ $0\%$ on C0--C2; all four cells at $\mu=1.10 / +12\unit{kg}$ expose high-stiction recovery failure under anti-skate shaping.
+  \textbf{(e)} Survival rate vs.\ action delay ($0$--$40\unit{ms}$, error bars bounded to $[0,100]\%$) showing a unanimous step cliff between $10\unit{ms}$ and $20\unit{ms}$.
+  \textbf{(f)} Log-scale mean stance slip highlighting C2's $3.7\times$ lower pre-cliff skating at $10\unit{ms}$ ($134.9$ vs.\ $504.6\unit{mm/s}$).}
+  \label{fig:heatmaps}
+\end{figure*}
+
+\subsection{29-DoF Whole-Body Agile Skills and Single-Leg High Kick}\label{sec:agile}
+Fig.~\ref{fig:agile} and Table~\ref{tab:portfolio} benchmark three 29-DoF whole-body BeyondMimic skills on \texttt{robotera\_l7} alongside the full eight-policy repository catalog.
+
+\textbf{Single-leg martial-arts high kick (\texttt{l7\_kungfu\_kick\_v1}).}
+We trained a $6.0\unit{s}$ dual-kick reference (right-leg front high kick followed by left-leg angled kick; \texttt{kungfu\_kick\_ref.npz}) on TPU~v5e-1 for $560$ iterations ($27.5\text{M}$ steps, $2633.8\unit{s}$, CG $6/6$, \texttt{matmul=highest}, ONNX parity $1.43\times10^{-6}$). As shown in Fig.~\ref{fig:agile}a, mean episode length climbs gradually from $17.6$ to $203.0$ steps across iterations $1$--$340$, undergoes a pronounced phase transition between iterations $340$ and $440$ as single-leg stance balance stabilizes, and reaches $497.1$ steps at best checkpoint $554$ (peaking at $515.8$ logged steps at iteration $532$). In deterministic 2-cycle ($12.0\unit{s}$) Full-STL CPU rollout (Fig.~\ref{fig:agile}b), the policy tracks both kicks without falling: peak right sole height reaches $65.83\unit{cm}$ ($100.7\%$ of the $65.40\unit{cm}$ reference in the benchmark evaluation; $65.95\unit{cm}$ in the unskipped 12\,s trace) and peak left sole height reaches $64.05\unit{cm}$ ($100.2\%$ of the $63.90\unit{cm}$ reference), with lower/upper joint RMSE of $4.34^\circ / 6.67^\circ$ ($10\unit{s}$ protocol; $4.54^\circ / 6.59^\circ$ over $12\unit{s}$), $27.66\unit{mm/s}$ nominal stance slip ($31.78\unit{mm/s}$ over $12\unit{s}$), and $96.4/100$ on the 5D Stress QA ($7/7$ Sim2Real gates passed).
+
+\textbf{Side-step and ballistic jump comparison.}
+\texttt{l7\_shanshenbu\_v5} ($360$ iters, L4 GPU) attains the widest 8-direction push-impulse envelope (Fig.~\ref{fig:agile}c): $330.0\unit{N}$ mean ($200\unit{N}$ weakest at $180^\circ$, $400\unit{N}$ peak at $45^\circ/90^\circ/270^\circ$), passing $6/6$ friction sweeps ($\mu\in[0.20,1.20]$), $4/4$ payload sweeps ($0$--$12\unit{kg}$), and $7/7$ Sim2Real gates ($89.9/100$). \texttt{l7\_kungfu\_kick\_v1} averages $180.0\unit{N}$ ($100\unit{N}$ weakest at $135^\circ/180^\circ$ during single-leg kick apex, $360\unit{N}$ peak at $45^\circ$), passing $5/6$ friction and $3/4$ payload sweeps. \texttt{l7\_athletic\_jump\_v1} launches both feet simultaneously to $20.48\unit{cm}$ ($0.33\unit{s}$ hang time per jump, $232.5\unit{N}$ mean push, $14.31\unit{mm/s}$ nominal slip, $6/6$ friction sweep), yet passes only $1/4$ payload sweeps ($+4,+8,+12\unit{kg}$ fall at $7.82, 3.34, 2.80\unit{s}$). Consequently, \mujolab{}'s 7-gate matrix (Fig.~\ref{fig:agile}d) truthfully flags \texttt{l7\_athletic\_jump\_v1} as \texttt{BLOCKED} ($6/7$, Gate~6 \texttt{3/5 NOT\_READY}, $+8\unit{kg}$ landing fall and $64.1^\circ$ tilt at $+20\unit{ms}$ latency), demonstrating that high nominal flight fidelity never overrides load-bearing safety gates.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.91\textwidth]{fig4_agile_skills_kinematics_push.pdf}
+  \caption{\textbf{29-DoF whole-body agile skills on Robotera L7, single-leg high-kick validation, and 7-gate Sim2Real auditing.}
+  \textbf{(a)} TPU~v5e-1 training curve of \texttt{l7\_kungfu\_kick\_v1} ($560$ iters, $27.5\text{M}$ steps, $2048$ envs) showing the single-leg balance phase transition (iterations $340$--$440$) to best checkpoint $554$ ($497.1$ steps).
+  \textbf{(b)} Deterministic 2-cycle ($12.0\unit{s}$) Full-STL CPU MuJoCo~4.x sole-height trajectory compared against \texttt{kungfu\_kick\_ref.npz} (dashed), achieving zero falls and tracking peaks to within $0.6$--$1.6\unit{cm}$ across both legs.
+  \textbf{(c)} Standardized 8-direction impulse push-recovery envelope ($0.15\unit{s}$ pulse at $t=2.0\unit{s}$): side-step (\texttt{shanshenbu\_v5}) sustains $330.0\unit{N}$ mean, jump $232.5\unit{N}$, and kick $180.0\unit{N}$ (weakest at single-leg azimuths $135^\circ/180^\circ$).
+  \textbf{(d)} Live 7-gate Sim2Real readiness matrix verifying $7/7$ \texttt{READY} on side-step and kick while blocking \texttt{l7\_athletic\_jump\_v1} ($6/7$) on Gate~6 payload/latency failure.}
+  \label{fig:agile}
+\end{figure*}
+
+\begin{table*}[!t]
+\centering
+\caption{Complete Eight-Policy Cross-Embodiment Portfolio Shipped in \texttt{policies/}}
+\label{tab:portfolio}
+\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccccc}
+\toprule
+Policy ID & Morphology (DoF) & Obs / Act & Steps (M) & Nominal Metric$^\dagger$ & Slip (mm/s) & 5D Stress & 7-Gate Verdict & ONNX $|\Delta|$ \\
+\midrule
+\texttt{l7\_kungfu\_kick\_v1}   & L7 (29-DoF)     & 163 / 29 & 27.5 & R $65.8$, L $64.1\unit{cm}$ & 27.7  & 5/5 (96.4) & \textbf{ready (7/7)} & $1.43\times10^{-6}$ \\
+\texttt{l7\_athletic\_jump\_v1} & L7 (29-DoF)     & 163 / 29 & 6.9  & Air $20.5\unit{cm}$ ($0.33\unit{s}$) & 14.3 & 3/5 (52.2) & blocked (6/7)$^\ddagger$ & $1.19\times10^{-6}$ \\
+\texttt{l7\_shanshenbu\_v5}     & L7 (29-DoF)     & 163 / 29 & 17.7 & R $11.2\unit{cm}$, $330\unit{N}$ push & 87.8 & 5/5 (89.9) & \textbf{ready (7/7)} & $1.86\times10^{-3}$ \\
+\texttt{l7\_walk\_v3}           & L7 (12-DoF)     & 141 / 12 & 20.6 & $v=0.69\unit{m/s}$, $180\unit{N}$ push & 139.0 & 5/5 (84.9) & \textbf{ready (7/7)} & $1.59\times10^{-3}$ \\
+\texttt{l7\_stand\_v1}          & L7 (12-DoF)     & 141 / 12 & 5.9  & Tilt max $2.7^\circ$, $150\unit{N}$ push & --- & 5/5 (97.6) & \textbf{ready (7/7)} & $9.94\times10^{-4}$ \\
+\texttt{xbot\_l\_walk\_v1}      & XBot-L (12-DoF) & 705 / 12 & ---  & Upstream ref. ($100\unit{Hz}$) & --- & --- & incomplete (3/7) & --- \\
+\texttt{g1\_walk\_v1}           & G1 (12-act.)    & 141 / 12 & 28.5 & $v=0.46\unit{m/s}$, $|\Delta v|=0.01$ & 495.8 & 5/5 (READY) & blocked (5/7)$^\S$ & $1.19\times10^{-6}$ \\
+\texttt{go2\_trot\_v1}          & Go2 (12-DoF)    & 141 / 12 & 22.1 & $v=0.63\unit{m/s}$, $|\Delta v|=0.03$ & 202.2 & 5/5 (READY) & \textbf{ready (7/7)} & $1.59\times10^{-6}$ \\
+\bottomrule
+\multicolumn{9}{l}{\scriptsize $^\dagger$Metrics from \texttt{track\_a\_agile\_skills.json} (L7 agile, $10\unit{s}$), \texttt{track\_b\_cross\_embodiment.json} (L7 walk/G1/Go2, $10\unit{s}$), and \texttt{sim2sim\_eval.json} (L7 stand, $5\unit{s}$).} \\
+\multicolumn{9}{l}{\scriptsize $^\ddagger$Blocked on Gate~6 (\texttt{+8\,kg} fall at $3.34\unit{s}$; $+20\unit{ms}$ tilt $64.1^\circ$). $^\S$Passes 5/5 stress; Gate~5 warns ($85.1\%$ high-gain PD sat.) and Gate~7 checks scalar \texttt{action\_scale} vs.\ G1's 12-element vector.}
+\end{tabular}%
+}
+\end{table*}
+
+\subsection{Cross-Embodiment Biomechanical Scaling}\label{sec:cross}
+Fig.~\ref{fig:cross} and Table~\ref{tab:cross} compare locomotion efficiency, impulse tolerance, and wet-floor limits across three distinct morphologies evaluated under an identical $10\unit{s}$ Full-STL protocol with \texttt{floor priority=2}: full-size humanoid \texttt{robotera\_l7} ($64.56\unit{kg}$, $h_{\mathrm{hip}}=0.754\unit{m}$), compact humanoid \texttt{unitree\_g1} ($33.34\unit{kg}$, $h_{\mathrm{hip}}=0.687\unit{m}$), and quadruped \texttt{unitree\_go2} ($15.21\unit{kg}$, $h_{\mathrm{hip}}=0.270\unit{m}$).
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.97\textwidth]{fig5_cross_embodiment_biomechanics.pdf}
+  \caption{\textbf{Cross-embodiment biomechanical scaling across Robotera L7, Unitree G1, and Unitree Go2 (\texttt{track\_b\_cross\_embodiment.json}).}
+  \textbf{(a)} Total positive Cost of Transport $\mathrm{CoT} = P_+ / (M g v)$ vs.\ Froude number $\mathrm{Fr} = v^2 / (g h_{\mathrm{hip}})$ (marker area proportional to robot mass).
+  \textbf{(b)} Mass-normalized 8-direction impulse tolerance $J_{\max}/M$ ($0.16\unit{s}$ push; bars: mean; whiskers: min--max; dots: 8 azimuths). Go2's four-foot support polygon delivers $1.6\times$ higher specific impulse resilience than both bipeds.
+  \textbf{(c)} Stance foot slip across descending \texttt{priority=2} floor friction ($\mu: 1.0 \to 0.12$; crosses indicate falls). G1 and Go2 remain upright down to $\mu=0.12$, whereas L7 falls once $\mu \le 0.18$.}
+  \label{fig:cross}
+\end{figure*}
+
+\begin{table}[!t]
+\centering
+\caption{Cross-Embodiment Locomotion Metrics (Full-STL CPU, \texttt{priority=2})}
+\label{tab:cross}
+\footnotesize
+\setlength{\tabcolsep}{2.9pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Robot & $M$ & $v_{\mathrm{cmd}}$/$v$ & $\mathrm{Fr}$ & $\mathrm{CoT}_+$ & $J_{\max}/M$ & $\mu_{\min}$ & Slip \\
+ & (kg) & (m/s) &  &  & (N$\cdot$s/kg) &  & (mm/s) \\
+\midrule
+L7  & 64.56 & 0.50 / 0.69 & 0.064 & 0.662 & 0.706 & 0.25 & 139.0 \\
+G1  & 33.34 & 0.45 / 0.46 & 0.032 & 1.703 & 0.669 & 0.12 & 513.5 \\
+Go2 & 15.21 & 0.60 / 0.63 & 0.149 & 1.873 & 1.137 & 0.12 & 196.7 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Dimensionless scaling~\cite{alexander1984froude,collins2005cot} separates geometry from controller tuning. \texttt{robotera\_l7} achieves the lowest positive Cost of Transport ($\mathrm{CoT}_+ = 0.662$, legs $0.653$, $P_+=288.1\unit{W}$), benefiting from longer pendular leg stride at $\mathrm{Fr}=0.064$ and lower stance skating ($139.0\unit{mm/s}$). However, its forward velocity bias ($|\Delta v_x|=0.187\unit{m/s}$) exceeds both \texttt{g1\_walk\_v1} ($|\Delta v_x|=0.012\unit{m/s}$, $\mathrm{CoT}_+=1.703$) and \texttt{go2\_trot\_v1} ($|\Delta v_x|=0.027\unit{m/s}$, $\mathrm{CoT}_+=1.873$ at $\mathrm{Fr}=0.149$). G1's elevated $\mathrm{CoT}_+$ and $513.5\unit{mm/s}$ skating stem from high-gain position-mode PD tracking ($k_p=500$, low foot clearance $1.9\unit{cm}$), producing $83.7\%$ actuator saturation in steady walking and triggering Gate~5's warning in Table~\ref{tab:portfolio}.
+
+Across 8-direction impulse pushes ($0.16\unit{s}$ duration), specific impulse $J_{\max}/M$ cleanly collapses robot mass: \texttt{unitree\_go2} withstands $1.137\unit{N\cdot s/kg}$ mean ($0.80$--$1.50$, hitting the $1.50\unit{N\cdot s/kg}$ test ceiling at $0^\circ$ and $180^\circ$), outperforming both bipeds (\texttt{robotera\_l7}: $0.706$ mean, $0.50$--$1.25$; \texttt{unitree\_g1}: $0.669$ mean, $0.50$--$0.80$) by $1.61\times$--$1.70\times$. Under \texttt{priority=2} wet-surface sweeps, Go2 and G1 both survive down to $\mu=0.12$ ($292.4$ and $683.1\unit{mm/s}$ slip), while L7 remains upright down to $\mu=0.25$ ($222.7\unit{mm/s}$) and slides into a fall at $\mu=0.18$ ($t=2.38\unit{s}$, $611.2\unit{mm/s}$). Comparing MJX vs.\ Full-STL CPU steady-state metrics confirms conservative simulation transfer: CPU tilt and skating are equal or lower than MJX across all three robots ($\Delta\text{tilt}=-0.09^\circ$ to $-2.61^\circ$, $\Delta\text{slip}=-13.5$ to $-109.0\unit{mm/s}$).
+
+\subsection{Nonlinear Least-Squares Real2Sim System Identification}\label{sec:sysid}
+To evaluate whether \mujolab{} recovers hidden actuator parameters from noisy telemetry, we ran $15$ randomized trials (seeds $0$--$14$, $4.0\unit{s}$ chirp + gait-harmonic + smooth-step excitation at $50\unit{Hz}$, encoder noise $\sigma_q=0.003\unit{rad}$) on both damped \texttt{unitree\_go2} and zero-passive-damping \texttt{robotera\_l7}. Ground-truth dynamics were drawn uniformly across \texttt{damping\_scale} $\in [0.55,2.10]$, \texttt{armature\_scale} $\in [0.60,1.80]$, \texttt{frictionloss} $\in [0.08,0.95]\unit{N\cdot m}$, \texttt{kp\_scale} $\in [0.82,1.18]$, and discrete delay $\in \{0,1,2\}$ steps ($0,20,40\unit{ms}$). The first $60\%$ of each trajectory calibrated parameters via bounded Trust-Region Reflective least squares (\texttt{scipy.optimize.least\_squares} \texttt{trf}~\cite{branch1999trf}, grid-searched over discrete delay); the final $40\%$ served as a strictly held-out validation window.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.97\textwidth]{fig6_sysid_parameter_recovery.pdf}
+  \caption{\textbf{15-trial bounded trust-region Real2Sim system identification (\texttt{track\_c\_sysid\_15trials.json}).}
+  \textbf{(a)} Paired before-vs-after held-out joint RMSE ($40\%$ unseen future window) across $N=15$ randomized trials. Solid lines show error reduction; the dashed Go2 line denotes seed~8 ($3.03^\circ \to 5.33^\circ$). Thick diamonds mark medians ($-95.6\%$ on Go2 vs.\ $-49.7\%$ on open-loop L7).
+  \textbf{(b)} Relative parameter recovery error (log scale; horizontal bars mark medians). Go2 tightly recovers \texttt{damping} ($5.6\%$), $k_p$ ($5.2\%$), and \texttt{frictionloss} ($10.7\%$), while three delay-confounded trials inflate \texttt{armature} error to the $5$--$6\times$ bound.
+  \textbf{(c)} Discrete lag confusion matrix on Go2: $12/15$ ($80.0\%$) exact recovery, with all three errors shifting $20\unit{ms} \to 0\unit{ms}$ and driving the armature tail in~(b).}
+  \label{fig:sysid}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{15-Trial Real2Sim SysID Summary (Held-Out 40\% Validation Window)}
+\label{tab:sysid}
+\footnotesize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{lcc}
+\toprule
+Metric ($N=15$ randomized trials) & \texttt{unitree\_go2} & \texttt{robotera\_l7}$^\dagger$ \\
+\midrule
+Val RMSE before, mean $\pm$ SD ($^\circ$) & $14.23 \pm 6.19$ & $66.31 \pm 7.24$ \\
+Val RMSE before, median ($^\circ$)        & $13.85$ & $67.08$ \\
+Val RMSE after, mean $\pm$ SD ($^\circ$)  & $\mathbf{1.34 \pm 1.93}$ & $35.44 \pm 17.87$ \\
+Val RMSE after, median ($^\circ$)         & $\mathbf{0.62}$ & $33.93$ \\
+RMSE reduction, median [IQR] (\%)         & $\mathbf{95.6}$ [89.9, 98.0] & $49.7$ [18.6, 62.5] \\
+RMSE reduction, mean $\pm$ SD (\%)        & $80.7 \pm 44.7$ & $46.6 \pm 25.6$ \\
+\texttt{damping\_scale} med.\ error (\%)  & $\mathbf{5.57}$ & $32.81$ \\
+\texttt{kp\_scale} med.\ error (\%)       & $\mathbf{5.16}$ & $25.76$ \\
+\texttt{frictionloss} med.\ error (\%)    & $\mathbf{10.67}$ & $98.02$ \\
+\texttt{armature\_scale} med.\ error (\%) & $15.51$ & $25.74$ \\
+Discrete lag exact match                  & $\mathbf{12/15}$ ($80.0\%$) & $7/15$ ($46.7\%$) \\
+Mean wall time per trial (s)              & $2.77$ & $7.30$ \\
+\bottomrule
+\multicolumn{3}{l}{\scriptsize $^\dagger$Zero-passive-damping open-loop torque excitation hits joint stops.}
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:sysid} and Fig.~\ref{fig:sysid} demonstrate a stark identifiability dichotomy:
+\begin{itemize}
+  \setlength{\itemsep}{1.5pt}
+  \item \textbf{Damped \texttt{unitree\_go2} converges rapidly:} In $2.77\unit{s}$ per trial ($42.9\unit{s}$ total), SysID cuts held-out RMSE by a median of $95.6\%$ (IQR $[89.9\%,98.0\%]$; median $13.85^\circ \to 0.62^\circ$, mean $14.23^\circ \to 1.34^\circ$). \texttt{kp\_scale} ($5.16\%$), \texttt{damping\_scale} ($5.57\%$), and \texttt{frictionloss} ($10.67\%$) are recovered cleanly, alongside $12/15$ exact discrete lag recovery.
+  \item \textbf{Delay--armature confounding explains the Go2 tail:} All three lag misidentifications (seeds 2, 4, 6; Fig.~\ref{fig:sysid}c) map a true $20\unit{ms}$ delay to $0\unit{ms}$ while driving \texttt{armature\_scale} to the upper bound ($5.05$--$6.0\times$, yielding $394\%$--$493\%$ relative error), because phase lag and reflected rotor inertia both retard acceleration onset. Seed~8 (dashed line in Fig.~\ref{fig:sysid}a) starts near nominal ($3.03^\circ$) and rises to $5.33^\circ$ ($-76.1\%$), pulling the mean reduction to $80.7\%$ despite $14/15$ trials improving substantially.
+  \item \textbf{Zero-damping humanoids diverge under open-loop torque:} On \texttt{robotera\_l7}, open-loop torque excitation drives unbraked joints into hard stops ($66.31^\circ$ baseline RMSE), yielding only $49.7\%$ median RMSE reduction ($33.93^\circ$ post-fit), $98.0\%$ median \texttt{frictionloss} error, and $7/15$ ($46.7\%$) lag recovery.
+\end{itemize}
+
+% ==========================================================================
+\section{Scope, Identifiability Boundaries, and Conclusion}
+% ==========================================================================
+Three concrete methodological boundaries govern the reported results and define immediate engineering next steps:
+\begin{enumerate}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{Iteration budget vs.\ DR breadth:} In the controlled ablation, \texttt{C3} used a fixed $240$-iteration budget to maintain apples-to-apples compute parity with \texttt{C0--C2}, prioritizing broad OOD contact survival ($84.7\%$, $+27.8\unit{pp}$) over asymptotic nominal tracking ($5.35^\circ$ RMSE, $20\unit{N}$ mean omnidirectional push at $240$ iters). Production deployments requiring both $>85\%$ OOD survival and $<3.5^\circ$ nominal tracking benefit from $360$--$560$ iteration schedules (as demonstrated by \texttt{l7\_shanshenbu\_v5} and \texttt{l7\_kungfu\_kick\_v1}) or staged friction curricula.
+  \item \textbf{Closed-loop excitation for humanoid SysID:} Open-loop torque excitation suffices on position-damped quadrupeds (\texttt{unitree\_go2}, $-95.6\%$ median RMSE), whereas zero-passive-damping humanoid joints (\texttt{robotera\_l7}) saturate joint limits and destroy friction/lag Fisher information. Humanoid SysID therefore requires closed-loop PD trajectory excitation and joint-coupled lag/armature regularization priors.
+  \item \textbf{Physical hardware telemetry closure:} All eight policies and all $612$ ablation rollouts are validated in Full-STL CPU MuJoCo~4.0.1 with serialized SDK deployment bundles (\texttt{generic\_onnx}, \texttt{robotera\_sdk}, \texttt{unitree\_sdk2}, \texttt{ros2\_control}). Physical deployment logs from Robotera~L7, Unitree~G1, and Unitree~Go2 will plug directly into the existing \texttt{RealRobotLog} SysID interface and Gate~7 safety-envelope validator, extending Sim2Sim parity into closed-loop Sim2Real telemetry.
+\end{enumerate}
+
+In summary, \mujolab{} provides a reproducible foundation for separating genuine physics improvements from training-loop confounders: highest-precision JAX matmuls eliminate silent ONNX drift ($\le 2.03\times10^{-6}$); four-corner sole kinematics—not \condim{}=4 alone—cuts stance skating by $64.3\%$; domain randomization raises extreme low-friction survival by $+27.8\unit{pp}$; strict 7-gate auditing blocks unsafe agile checkpoints while clearing $65.8\unit{cm}$ single-leg kicks; and 15-trial bounded trust-region SysID pinpoints both accurate damped-actuator recovery and the open-loop identifiability boundary on full-size humanoids. All scripts, benchmark JSONs, policy weights, and figure generators (indexed in Table~\ref{tab:repro}) are released openly at \url{https://github.com/zujianzhao4-coder/mujolab}.
+
+\clearpage
+\twocolumn[{%
+\begin{center}
+\captionof{table}{Artifact Reproducibility Manifest and Software Environment}
+\label{tab:repro}
+\footnotesize
+\setlength{\tabcolsep}{4.0pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llll}
+\toprule
+Benchmark Track & Primary Script & Serialized Data Artifact & Key Scale / Runtime Environment \\
+\midrule
+Track A: 29-DoF Agile Skills & \texttt{benchmarks/eval\_agile\_skills.py} & \texttt{track\_a\_agile\_skills.json} & 3 policies, 10\,s nominal + $\mu$/load/8-dir push (132.2\,s) \\
+Track B: Cross-Embodiment & \texttt{benchmarks/run\_cross\_embodiment\_bench.py} & \texttt{track\_b\_cross\_embodiment.json} & L7 / G1 / Go2, \texttt{priority=2} floor, 8-dir $J/M$ (40.7\,s) \\
+Track C: Contact \& DR Ablation & \texttt{benchmarks/eval\_contact\_ablation\_local.py} & \texttt{track\_c\_contact\_ablation\_12runs.json} & $4\times3=12$ TPU v5e-1 runs, 141.6M steps, 612 rollouts \\
+Track C: Real2Sim SysID & \texttt{benchmarks/run\_sysid\_benchmark.py} & \texttt{track\_c\_sysid\_15trials.json} & 15 trials $\times$ 2 robots, \texttt{scipy} TRF (42.9\,s / 112.7\,s) \\
+Figures \& Verification & \texttt{scripts/generate\_paper\_figures.py} & \texttt{docs/paper/figures/fig1..fig6.\{pdf,png\}} & MuJoCo 4.0.1, ONNX Runtime 1.32.0, JAX 0.11.2 \\
+\bottomrule
+\end{tabular}%
+}
+\end{center}
+\vspace{10pt}
+}]
+
+{\footnotesize
+\let\oldthebibliography\thebibliography
+\renewcommand{\thebibliography}[1]{%
+  \oldthebibliography{#1}%
+  \setlength{\itemsep}{2pt}%
+  \setlength{\parskip}{0pt}%
+}
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+}
+
+\end{document}

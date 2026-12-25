@@ -2,7 +2,7 @@
 
 MuJoCo 4.x 跨本体机器人仿真工作台：60Hz Three.js 视口、GMR 视频动作重定向、Mink QP-IK、MJX / PyTorch mjlab 强化学习训练、Sim2Real 部署检查、ACP Agent 运行时、内置 IDE 终端与 31 工具 MCP 服务。
 
-[English README](README_EN.md) · [系统架构](docs/ARCHITECTURE.md) · [API 契约](docs/API_CONTRACT.md) · [开源对标](docs/RESEARCH_BENCHMARKS.md) · [第三方资产许可](docs/THIRD_PARTY_LICENSES.md) · [更新日志](CHANGELOG.md)
+[English README](README_EN.md) · [技术论文 (PDF)](docs/paper/mujolab_bench_paper.pdf) · [基准评测报告](docs/BENCHMARK_REPORT.md) · [系统架构](docs/ARCHITECTURE.md) · [API 契约](docs/API_CONTRACT.md) · [开源对标](docs/RESEARCH_BENCHMARKS.md) · [第三方资产许可](docs/THIRD_PARTY_LICENSES.md) · [更新日志](CHANGELOG.md)
 
 ---
 
@@ -123,17 +123,28 @@ flowchart LR
 
 ---
 
-## 预训练 RL 旗舰策略库（`policies/` 精选 5 套，支持应用内一键删旧）
+## 预训练 RL 旗舰策略库（`policies/` 精选 8 套跨本体策略，支持应用内一键删旧）
 
-仓库仅保留各技能系列的最新旗舰 ONNX 策略及其 `policy_meta.json` / `stress_test.json`，杜绝旧版本在本地堆积；同时支持在 UI（「策略对比 → 清理旧版」/ 策略下拉框删除按钮）或通过 `DELETE /api/policy/{id}`、`POST /api/policy/prune` 随时清理本地旧版策略：
+仓库保留跨 `robotera_l7`、`robotera_xbot_l`、`unitree_g1` 与 `unitree_go2` 三大形态的 8 套验证 ONNX 策略及其 `policy_meta.json` / `sim2sim_eval.json` / `stress_test.json`，完整多随机种子消融与 Real2Sim SysID 见 [基准评测报告](docs/BENCHMARK_REPORT.md) 与 [技术论文 (PDF)](docs/paper/mujolab_bench_paper.pdf)。支持在 UI 或通过 `DELETE /api/policy/{id}`、`POST /api/policy/prune` 随时清理本地旧版策略：
 
 | `policy_id` | 机型与自由度 | 任务 / 训练方式 | 实测验证结果 |
 | :--- | :--- | :--- | :--- |
-| **`l7_athletic_jump_v1`** | `robotera_l7` · 29-DoF | 蓄力深蹲纵跳 + 柔顺落地 + 振臂庆祝（BeyondMimic + 真实抛物线腾空轨迹 + `condim=4` 防滑 + 摩擦 DR） | **连续 2 周期（`9.6s`）零摔倒**；**双脚同时离地 `20.5 cm`**（单跳滞空 `0.33s`，垂直行程 `40.4 cm`）；标称滑移仅 **`17.4 mm/s`**、`μ=0.25` 湿滑地板照常稳跳（`33.9 mm/s`）；**`120N` 推击存活** |
-| **`l7_shanshenbu_v5`** | `robotera_l7` · 29-DoF | 零滑步全地形闪身步 BeyondMimic（`condim=4` 扭转摩擦 + 脚底四角 L1/L2 滑移/扭脚/接触相位匹配 + 摩擦 DR `μ∈[0.22,1.2]`，360 iter / 17.7M steps） | **足底滑移直降 54.7%（`220.1 → 99.65 mm/s`）**；**5/5 压力测试 `89.9/100 READY`**（含 `μ=0.25` 湿滑地板与 `+8 kg` 负重）；下/上肢 RMSE `4.26° / 5.16°`，右脚抬高 `11.19 cm`（`92.8%`），横向位移 `0.571 m`（`108.8%`）；游乐场 Showdown **`90.3/100`**；`120N` 推击存活 |
-| **`l7_walk_v3`** | `robotera_l7` · 12-DoF | 全地形行走（摩擦 DR `μ∈[0.22,1.2]` + Sim2Real DR，420 iter / 20.6M steps） | **5/5 压力测试 `84.9/100 READY`**；实测 `μ=0.25` 湿滑地面 `0.547 m/s` 零摔倒；`180N` 全向推击存活 |
-| **`l7_stand_v1`** | `robotera_l7` · 12-DoF | 真重力抗推站立（120 iter / 5.9M steps） | **5/5 压力测试 `97.6/100 READY`**；标称最大倾角 `2.5°`，力矩饱和 `0%`，`180N` 抗推 |
-| `xbot_l_walk_v1` | `robotera_xbot_l` · 12-DoF | 官方双足行走（`roboterax/humanoid-gym` BSD-3-Clause，`100 Hz`） | 15 帧堆叠（`obs_dim=705`），跨本体 `humanoid_gym` 适配参考 |
+| **`l7_kungfu_kick_v1`** | `robotera_l7` · 29-DoF | 单腿高鞭腿连击（右前高踢 + 左斜踢，TPU v5e-1 560 iter / 27.5M steps，CG 6/6，`matmul=highest`） | **右踢 `65.83 cm`（`100.7%`）、左踢 `64.05 cm`（`100.2%`）**；滑移 **`27.66 mm/s`**（12s `31.78`）；**5/5 压测 `96.4/100` · 7/7 门禁 READY**；ONNX 偏差 `1.43e-6` |
+| **`l7_athletic_jump_v1`** | `robotera_l7` · 29-DoF | 蓄力深蹲纵跳 + 柔顺落地 + 振臂庆祝（BeyondMimic + `condim=4` + 摩擦 DR） | **连续 2 周期（`9.6s`）零摔倒**；**双脚同时离地 `20.48 cm`**（单跳滞空 `0.33s`）；标称滑移 **`14.31 mm/s`**、`μ=0.20–1.20` 全过；**6/7 BLOCKED**（`+8 kg` 负重 3.34s 倒地） |
+| **`l7_shanshenbu_v5`** | `robotera_l7` · 29-DoF | 零滑步全地形闪身步 BeyondMimic（`condim=4` + 脚底四角防滑/扭脚 + 摩擦 DR，360 iter / 17.7M steps） | **足底滑移直降 54.7%（`220.1 → 99.65 mm/s`）**；**5/5 压测 `89.9/100` · 7/7 门禁 READY**；`6/6` 摩擦 + `4/4` 负重全过；8 向推击均值 **`330.0 N`** |
+| **`l7_walk_v3`** | `robotera_l7` · 12-DoF | 全地形行走（摩擦 DR + Sim2Real DR，420 iter / 20.6M steps） | **5/5 压测 `84.9/100` · 7/7 READY**；`priority=2` `μ=0.25` 稳态通行；`CoT+ = 0.662`；`180 N` 全向推击 |
+| **`l7_stand_v1`** | `robotera_l7` · 12-DoF | 真重力抗推站立（120 iter / 5.9M steps） | **5/5 压测 `97.6/100` · 7/7 READY**；标称最大倾角 `2.74°`，`150 N` 抗推 |
+| **`go2_trot_v1`** | `unitree_go2` · 12-DoF | 四足对角小跑（T4 450 iter / 22.1M steps，`51,895 FPS`） | **5/5 压测 READY · 7/7 READY**；`μ=0.12` 湿滑稳态通行；比冲量 **`1.137 N·s/kg`**；ONNX 偏差 `1.59e-6` |
+| **`g1_walk_v1`** | `unitree_g1` · 12-DoF 驱动 | 紧凑人形两阶段行走（T4 580 iter / 28.5M steps，`11,742 FPS`） | **5/5 压测 READY**（速度误差 `0.012 m/s`，`μ=0.12` 通行）；门禁 **5/7**（逐关节 `action_scale` 向量与高刚度饱和告警） |
+| `xbot_l_walk_v1` | `robotera_xbot_l` · 12-DoF | 官方双足行走（`roboterax/humanoid-gym` BSD-3-Clause，`100 Hz`） | 15 帧堆叠（`obs_dim=705`），跨本体参考（待补评测 `3/7`） |
+
+### 关键基准结论与论文图表
+
+- **4×3 多随机种子因果消融（`141.6M` 步 / `612` 次 Full-STL 评测）**：单独开启 `condim=4` 对滑移无显著改善（`303.3` vs `302.7 mm/s`，`+0.2%`）；加入脚底四角防滑与扭脚惩罚将滑移直降 **`-64.3%`**（`108.0 mm/s`）、偏航扭脚降 **`-32.1%`**；叠加完整域随机化将 24 格摩擦-负重 OOD 存活率由 `56.9%` 拉升至 **`84.7%`**（`+27.8 pp`，冰面 `μ=0.15` 与湿大理石 `μ=0.22/+12kg` 均 `100%`）。
+- **15 次随机化 Real2Sim SysID**：`unitree_go2` 未见验证窗关节 RMSE 中位数直降 **`-95.6%`**（`13.85° → 0.62°`，`12/15` 精确延迟辨识）；零被动阻尼 `robotera_l7` 开环力矩激励下降 `-49.7%`（`7/15` 延迟），量化了人形关节闭环 PD 激励的必要性。
+
+![MujoLab 多随机种子接触消融](docs/paper/figures/fig2_ablation_learning_curves.png)
+![MujoLab 跨本体生物力学缩放](docs/paper/figures/fig5_cross_embodiment_biomechanics.png)
 
 ---
 
