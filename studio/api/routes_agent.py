@@ -138,7 +138,10 @@ def build_router(st: AppState) -> APIRouter:
     def agent_cli_providers(request: Request) -> dict[str, Any]:
         live_url = _resolve_studio_url(request)
         providers = CLI_AGENT_REGISTRY.detect_all()
-        default_id = next((p["id"] for p in providers if p["installed"]), None)
+        default_id = next(
+            (p["id"] for p in providers if p["installed"] and p.get("usable", True) and not p.get("deprecated", False)),
+            next((p["id"] for p in providers if p["installed"]), None),
+        )
         return {
             "ok": True,
             "providers": providers,
@@ -221,7 +224,10 @@ def build_router(st: AppState) -> APIRouter:
     def agent_acp_list_agents(request: Request) -> dict[str, Any]:
         live_url = _resolve_studio_url(request)
         agents = ACP_MANAGER.list_agents()
-        default_id = next((a["id"] for a in agents if a["installed"]), None)
+        default_id = next(
+            (a["id"] for a in agents if a["installed"] and a.get("usable", True) and not a.get("deprecated", False)),
+            next((a["id"] for a in agents if a["installed"]), None),
+        )
         return {
             "ok": True,
             "agents": agents,
@@ -337,6 +343,9 @@ def build_router(st: AppState) -> APIRouter:
                     workspace_context=workspace_context,
                     timeout_s=timeout_s,
                 ):
+                    if ev_name == "ping":
+                        yield ": keepalive\n\n"
+                        continue
                     envelope = {"type": ev_name, **(ev_data if isinstance(ev_data, dict) else {"value": ev_data})}
                     yield f"event: {ev_name}\ndata: {json.dumps(envelope, ensure_ascii=False, allow_nan=False)}\n\n"
             except Exception as exc:  # pragma: no cover - defensive stream guard

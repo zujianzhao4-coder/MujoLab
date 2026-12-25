@@ -391,8 +391,11 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
                   <Info className="w-3.5 h-3.5 text-[var(--ide-ink-muted)]" />
                   <span>版本与更新</span>
                 </span>
-                <span className="text-[10.5px] font-mono-num text-[var(--ide-ink-subtle)]">
-                  v{versionInfo?.version || '2.1.0'}
+                <span className="flex items-center gap-1.5 text-[10.5px] font-mono-num text-[var(--ide-ink-subtle)]">
+                  <span>v{versionInfo?.version || '2.1.0'}</span>
+                  {(updateCheck?.update_available || updateCheck?.app_needs_refresh) && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--ide-accent)]" />
+                  )}
                 </span>
               </button>
             </div>

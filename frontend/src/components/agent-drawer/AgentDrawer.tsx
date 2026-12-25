@@ -183,9 +183,10 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
 
       const merged = mergeAgentCatalog(cli, acpRes);
       const preferredId =
-        merged.find((a) => a.installed && a.acp_supported)?.id ||
+        merged.find((a) => a.installed && a.usable !== false && !a.deprecated && a.acp_supported)?.id ||
         acpRes?.default_agent_id ||
         cli?.default_agent_id ||
+        merged.find((a) => a.installed && a.usable !== false && !a.deprecated)?.id ||
         merged.find((a) => a.installed)?.id ||
         null;
 
@@ -299,15 +300,18 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
   };
 
   const agentCatalog = useMemo(() => mergeAgentCatalog(cliInfo, acpAgentsRes), [cliInfo, acpAgentsRes]);
-  const installedAgents = useMemo(() => agentCatalog.filter((a) => a.installed), [agentCatalog]);
+  const installedAgents = useMemo(
+    () => agentCatalog.filter((a) => a.installed && a.usable !== false && !a.deprecated),
+    [agentCatalog],
+  );
   const activeAgent = useMemo(
     () => agentCatalog.find((a) => a.id === selectedCli && a.installed) ?? null,
     [agentCatalog, selectedCli],
   );
   const defaultInstalledAgent = useMemo(
     () =>
-      agentCatalog.find((a) => a.installed && a.acp_supported) ??
-      agentCatalog.find((a) => a.installed) ??
+      agentCatalog.find((a) => a.installed && a.usable !== false && !a.deprecated && a.acp_supported) ??
+      agentCatalog.find((a) => a.installed && a.usable !== false && !a.deprecated) ??
       null,
     [agentCatalog],
   );
@@ -554,6 +558,9 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
 
     const handleStreamEvent = ({ event, data }: { event: string; data: any }) => {
       receivedAnyEvent = true;
+      if (event === 'ping') {
+        return;
+      }
       if (event === 'meta') {
         if (useAcpRuntime && acpSessionRef.current) {
           setLiveAcpSession({

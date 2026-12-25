@@ -168,15 +168,18 @@ export const AgentSettingsPanel: React.FC<AgentSettingsPanelProps> = ({
           )}
           {agentCatalog.map((agent) => {
             const active = connMode === 'cli' && selectedCli === agent.id;
+            const isDeprecated = Boolean(agent.deprecated || agent.usable === false);
             return (
               <div
                 key={agent.id}
                 className={`p-3 rounded-xl border transition space-y-2 ${
-                  active
-                    ? agent.acp_supported
-                      ? 'bg-blue-50/60 border-blue-300'
-                      : 'bg-emerald-50/70 border-emerald-300'
-                    : 'bg-white border-slate-200/80'
+                  isDeprecated
+                    ? 'bg-amber-50/50 border-amber-200/80'
+                    : active
+                      ? agent.acp_supported
+                        ? 'bg-blue-50/60 border-blue-300'
+                        : 'bg-emerald-50/70 border-emerald-300'
+                      : 'bg-white border-slate-200/80'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -184,15 +187,21 @@ export const AgentSettingsPanel: React.FC<AgentSettingsPanelProps> = ({
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span
                         className={`w-2 h-2 rounded-full shrink-0 ${
-                          agent.installed
-                            ? agent.acp_supported
-                              ? 'bg-blue-500'
-                              : 'bg-emerald-500'
-                            : 'bg-slate-300'
+                          isDeprecated
+                            ? 'bg-amber-500'
+                            : agent.installed
+                              ? agent.acp_supported
+                                ? 'bg-blue-500'
+                                : 'bg-emerald-500'
+                              : 'bg-slate-300'
                         }`}
                       />
                       <span className="font-semibold text-slate-900 truncate">{agent.name}</span>
-                      {agent.acp_supported ? (
+                      {isDeprecated ? (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[9.5px] font-semibold shrink-0">
+                          已停用
+                        </span>
+                      ) : agent.acp_supported ? (
                         <span className="px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80 text-[9.5px] font-semibold shrink-0">
                           ACP 常驻
                         </span>
@@ -210,8 +219,8 @@ export const AgentSettingsPanel: React.FC<AgentSettingsPanelProps> = ({
                         {agent.installed ? agent.version || agent.binary : '未安装'}
                       </span>
                     </div>
-                    <div className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
-                      {agent.installed ? agent.description : `安装提示：${agent.install_hint}`}
+                    <div className={`text-[10.5px] mt-0.5 leading-snug ${isDeprecated ? 'text-amber-800' : 'text-slate-500'}`}>
+                      {agent.installed ? agent.status_reason || agent.description : `安装提示：${agent.install_hint}`}
                     </div>
                     {agent.custom && agent.command && agent.command.length > 0 && (
                       <div className="text-[10px] font-mono text-slate-400 mt-0.5 truncate">
@@ -220,7 +229,7 @@ export const AgentSettingsPanel: React.FC<AgentSettingsPanelProps> = ({
                     )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    {agent.installed && (
+                    {agent.installed && !isDeprecated && (
                       <button
                         type="button"
                         onClick={() => onOpenAgentTerminal(agent.id)}
@@ -233,7 +242,8 @@ export const AgentSettingsPanel: React.FC<AgentSettingsPanelProps> = ({
                     )}
                     <button
                       type="button"
-                      disabled={!agent.installed}
+                      disabled={!agent.installed || isDeprecated}
+                      title={isDeprecated ? agent.status_reason || '该 Agent 不可用' : undefined}
                       onClick={() => {
                         onSelectAgent(agent.id);
                         setTestMsg(
@@ -250,7 +260,7 @@ export const AgentSettingsPanel: React.FC<AgentSettingsPanelProps> = ({
                           : 'bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700'
                       }`}
                     >
-                      {active ? '使用中' : '启用'}
+                      {isDeprecated ? '不可用' : active ? '使用中' : '启用'}
                     </button>
                     {agent.custom && (
                       <button

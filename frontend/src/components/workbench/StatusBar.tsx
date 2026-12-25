@@ -60,7 +60,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   onToggleTheme,
   onOpenUpdateModal,
 }) => {
-  const hasUpdate = Boolean(updateCheck?.update_available);
+  const hasUpdate = Boolean(updateCheck?.update_available || updateCheck?.app_needs_refresh);
 
   return (
     <footer className="h-[24px] px-2 bg-[var(--ide-status-bg)] border-t border-[var(--ide-border)] text-[var(--ide-status-ink)] flex items-center justify-between gap-2 text-[10.5px] shrink-0 select-none z-30">

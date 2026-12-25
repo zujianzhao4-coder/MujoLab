@@ -20,9 +20,22 @@ export const PermissionCard: React.FC<PermissionCardProps> = ({
   isResolving,
   onRespond,
 }) => {
-  const toolTitle =
-    perm.tool_call?.title || perm.tool_call?.kind || perm.tool_call?.toolCallId || '工具执行请求';
-  const rawInput = perm.tool_call?.rawInput;
+  const rawCallArgs = perm.tool_call?.rawInput ?? perm.tool_call?.args;
+  const isWrappedMcp =
+    perm.tool_call?.name === 'call_mcp_tool' &&
+    rawCallArgs &&
+    typeof rawCallArgs === 'object' &&
+    typeof (rawCallArgs as Record<string, unknown>).ToolName === 'string';
+  const toolTitle = isWrappedMcp
+    ? `${String((rawCallArgs as Record<string, unknown>).ServerName || 'mcp')} · ${String((rawCallArgs as Record<string, unknown>).ToolName)}`
+    : perm.tool_call?.title ||
+      perm.tool_call?.name ||
+      perm.tool_call?.kind ||
+      perm.tool_call?.toolCallId ||
+      '工具执行请求';
+  const rawInput = isWrappedMcp
+    ? ((rawCallArgs as Record<string, unknown>).Arguments as Record<string, unknown> | undefined)
+    : rawCallArgs;
   const hasArgs = Boolean(rawInput && Object.keys(rawInput).length > 0);
 
   if (perm.resolved) {

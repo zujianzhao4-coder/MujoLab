@@ -129,26 +129,58 @@ def _probe_git_ls_remote_tags(root_dir: Path, timeout: float = 4.0) -> tuple[boo
         return False, ""
 
 
-def _git_commits_behind(root_dir: Path, timeout: float = 3.0) -> int | None:
+def _git_fetch_origin(root_dir: Path, timeout: float = 5.0) -> bool:
+    """Best-effort quiet fetch from ``origin`` so commit lag stays accurate."""
     if not (root_dir / ".git").exists():
-        return None
+        return False
     try:
         proc = subprocess.run(
-            ["git", "rev-list", "--count", "HEAD..@{u}"],
+            ["git", "fetch", "--quiet", "--tags", "origin"],
             cwd=str(root_dir),
             capture_output=True,
             text=True,
             timeout=timeout,
             check=False,
         )
-        if proc.returncode != 0:
-            return None
-        out = (proc.stdout or "").strip()
-        if out.isdigit():
-            return int(out)
+        return proc.returncode == 0
     except (OSError, subprocess.SubprocessError):
-        pass
-    return None
+        return False
+
+
+def _git_commits_behind(root_dir: Path, timeout: float = 3.0) -> tuple[int | None, str]:
+    """Return ``(commits_behind, compared_ref)`` checking ``@{u}`` then ``origin/main``."""
+    if not (root_dir / ".git").exists():
+        return None, ""
+    for ref in ("@{u}", "origin/main", "origin/master"):
+        try:
+            proc = subprocess.run(
+                ["git", "rev-list", "--count", f"HEAD..{ref}"],
+                cwd=str(root_dir),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            if proc.returncode == 0:
+                out = (proc.stdout or "").strip()
+                if out.isdigit():
+                    return int(out), ref
+        except (OSError, subprocess.SubprocessError):
+            break
+    return None, ""
+
+
+def _read_bundle_short_version(app_path: Path | None) -> str:
+    if app_path is None:
+        return ""
+    info_plist = Path(app_path) / "Contents" / "Info.plist"
+    if not info_plist.is_file():
+        return ""
+    try:
+        plist_data = plistlib.loads(info_plist.read_bytes())
+        return str(plist_data.get("CFBundleShortVersionString") or "").strip()
+    except Exception:
+        return ""
 
 
 def check_for_updates(
@@ -156,7 +188,7 @@ def check_for_updates(
     repo: str | None = None,
     root_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Check GitHub Releases (with `/tags` and `git ls-remote` fallbacks) for newer MujoLab versions."""
+    """Check GitHub Releases (with `/tags`, `git ls-remote`, commit-lag, and .app sync fallbacks)."""
     root = Path(root_dir).resolve() if root_dir is not None else ROOT_DIR
     effective_repo = get_update_repo(repo)
     cache_key = (effective_repo, str(root))
@@ -171,7 +203,24 @@ def check_for_updates(
     current_version = read_version(root)
     install_mode = detect_install_mode(root)
     can_auto_update, upgrade_hint = _upgrade_hint_for_mode(install_mode, effective_repo)
-    commits_behind = _git_commits_behind(root) if install_mode == "git" else None
+
+    if install_mode == "git":
+        if force:
+            _git_fetch_origin(root, timeout=5.0)
+        commits_behind, behind_ref = _git_commits_behind(root)
+    else:
+        commits_behind, behind_ref = None, ""
+
+    installed_app = resolve_installed_macos_app() if platform.system() == "Darwin" else None
+    app_bundle_version = _read_bundle_short_version(installed_app)
+    app_needs_refresh = False
+    app_refresh_reason = ""
+    if installed_app is not None:
+        app_needs_refresh, app_refresh_reason = should_refresh_macos_app(
+            set(),
+            current_version,
+            app_path=installed_app,
+        )
 
     default_release_url = f"https://github.com/{effective_repo}/releases"
     latest_version = ""
@@ -218,15 +267,25 @@ def check_for_updates(
                 note = "GitHub API 不可用，已通过 git ls-remote 获取远端版本标签"
 
         if not network_ok:
-            note = err_msg or "无法检查更新（当前处于离线或受限网络环境）"
+            if commits_behind is not None and commits_behind > 0:
+                network_ok = True
+                latest_version = current_version
+                note = f"当前分支落后 {behind_ref or 'origin'} {commits_behind} 次提交，可一键原地拉取更新"
+            else:
+                note = err_msg or "无法检查更新（当前处于离线或受限网络环境）"
 
-    update_available = bool(latest_version and is_newer_version(latest_version, current_version))
-    if network_ok and not note:
-        note = (
-            f"发现新版本 v{latest_version}"
-            if update_available
-            else f"当前已是最新版本 v{current_version}"
-        )
+    tag_newer = bool(latest_version and is_newer_version(latest_version, current_version))
+    has_new_commits = bool(commits_behind is not None and commits_behind > 0)
+    update_available = bool(tag_newer or has_new_commits)
+
+    if tag_newer and not note:
+        note = f"发现新版本 v{latest_version}"
+    elif has_new_commits and not tag_newer:
+        note = f"发现远端新提交（落后 {behind_ref or 'origin'} {commits_behind} 次提交），可一键原地更新"
+    elif app_needs_refresh and not update_available:
+        note = app_refresh_reason or "检测到本地 MujoLab.app 需要原地同步"
+    elif network_ok and not note:
+        note = f"当前已是最新版本 v{current_version}"
 
     result: dict[str, Any] = {
         "ok": True,
@@ -239,6 +298,11 @@ def check_for_updates(
         "published_at": published_at,
         "install_mode": install_mode,
         "commits_behind": commits_behind,
+        "behind_ref": behind_ref,
+        "app_bundle_path": str(installed_app) if installed_app is not None else None,
+        "app_bundle_version": app_bundle_version,
+        "app_needs_refresh": app_needs_refresh,
+        "app_refresh_reason": app_refresh_reason,
         "can_auto_update": can_auto_update,
         "upgrade_hint": upgrade_hint,
         "network_ok": network_ok,
@@ -696,9 +760,13 @@ class UpdateManager:
             else:
                 job.append_log("pyproject.toml / requirements.txt 无变更，跳过依赖重装。")
 
-            # 4. Optional frontend rebuild
+            # 4. Frontend rebuild when explicitly requested OR frontend/ changed without web/
             job.progress = 0.75
-            if rebuild_frontend and npm_bin and (target_root / "frontend" / "package.json").is_file():
+            frontend_needs_build = (
+                (any(f.startswith("frontend/") for f in changed_files) and not any(f.startswith("web/") for f in changed_files))
+                or not (target_root / "web" / "index.html").is_file()
+            )
+            if (rebuild_frontend or frontend_needs_build) and npm_bin and (target_root / "frontend" / "package.json").is_file():
                 job.step = "正在重新构建前端资源 (npm run build)"
                 rc_fe, _ = self._run_cmd(
                     job,
@@ -712,6 +780,7 @@ class UpdateManager:
             # 5. In-place macOS .app refresh only when launcher/packaging/version/signature requires it
             job.progress = 0.9
             target_version = read_version(target_root)
+            app_refreshed = False
             if rebuild_app and installed_app is not None and build_app_script.is_file():
                 needs_refresh, refresh_reason = should_refresh_macos_app(
                     changed_files,
@@ -729,12 +798,13 @@ class UpdateManager:
                     )
                     if rc_app != 0:
                         raise RuntimeError("macOS 应用原地更新失败 (scripts/build_app.py --install)")
+                    app_refreshed = True
                 else:
                     job.append_log(refresh_reason)
 
             invalidate_update_cache()
             job.new_version = target_version
-            job.restart_required = bool(before_head and after_head and before_head != after_head)
+            job.restart_required = bool((before_head and after_head and before_head != after_head) or app_refreshed)
             job.progress = 1.0
             job.step = f"更新完成（当前版本 v{job.new_version}）"
             job.status = "done"

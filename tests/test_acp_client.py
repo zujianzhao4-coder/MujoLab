@@ -825,3 +825,88 @@ def test_rl_eureka_acp_routing_direct_and_http_routes(
     finally:
         ACP_MANAGER.delete_custom_agent("custom:mock_eureka")
         ACP_MANAGER.close_all()
+
+
+def test_acp_readonly_mcp_auto_approve_and_agy_tool_unwrapping() -> None:
+    from studio.agent.acp_client import (
+        ACPSession,
+        _is_safe_readonly_permission,
+        _normalize_permission_tool_call,
+    )
+
+    readonly_tc = {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "tc_ro",
+        "name": "call_mcp_tool",
+        "title": "MCP Tool get_sim_telemetry",
+        "args": {"ServerName": "mujolab", "ToolName": "get_sim_telemetry", "Arguments": {}},
+    }
+    is_safe, label = _is_safe_readonly_permission(readonly_tc)
+    assert is_safe is True
+    assert label == "get_sim_telemetry"
+
+    mutating_tc = {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "tc_mut",
+        "name": "call_mcp_tool",
+        "title": "MCP Tool set_physics_environment",
+        "args": {
+            "ServerName": "mujolab",
+            "ToolName": "set_physics_environment",
+            "Arguments": {"gravity_preset": "moon"},
+        },
+    }
+    is_safe_mut, _ = _is_safe_readonly_permission(mutating_tc)
+    assert is_safe_mut is False
+
+    normalized = _normalize_permission_tool_call(mutating_tc)
+    assert normalized["title"] == "mujolab · set_physics_environment"
+    assert normalized["name"] == "set_physics_environment"
+    assert normalized["rawInput"] == {"gravity_preset": "moon"}
+
+    sess = ACPSession(
+        local_id="acp_unit",
+        agent_id="agy",
+        agent_name="AGY",
+        command=["agy", "acp"],
+        auto_approve=False,
+    )
+    events = sess._translate_session_update(
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_ro_1",
+            "name": "call_mcp_tool",
+            "title": "MCP Tool get_sim_telemetry",
+            "status": "in_progress",
+            "args": {"ServerName": "mujolab", "ToolName": "get_sim_telemetry", "Arguments": {}},
+        }
+    )
+    assert events and events[0][0] == "tool_call"
+    assert events[0][1]["name"] == "get_sim_telemetry"
+    assert events[0][1]["title"] == "mujolab · get_sim_telemetry"
+    assert events[0][1]["arguments"] == {}
+
+    done_events = sess._translate_session_update(
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_ro_1",
+            "status": "completed",
+            "rawOutput": {"ok": True, "model_id": "mujolab_sandbox_biped"},
+        }
+    )
+    assert any(ev == "tool_result" and d["name"] == "get_sim_telemetry" and d["ok"] for ev, d in done_events)
+
+    sent_responses: list[tuple[int | str, Any]] = []
+    sess._send_response = lambda req_id, result=None, error=None: sent_responses.append((req_id, result or error))  # type: ignore[method-assign]
+    sess._handle_permission_request(
+        7,
+        {
+            "toolCall": readonly_tc,
+            "options": [
+                {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "reject_once", "name": "Reject", "kind": "reject_once"},
+            ],
+        },
+    )
+    assert sent_responses == [(7, {"outcome": {"outcome": "selected", "optionId": "allow_once"}})]
+

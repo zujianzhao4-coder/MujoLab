@@ -116,6 +116,9 @@ export interface UnifiedAgentItem {
   install_hint: string;
   command?: string[];
   protocol: string;
+  usable?: boolean;
+  deprecated?: boolean;
+  status_reason?: string;
 }
 
 export interface ACPPlanEntry {

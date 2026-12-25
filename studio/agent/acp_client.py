@@ -55,6 +55,28 @@ ACP_CLIENT_INFO: dict[str, str] = {
 _MAX_SESSIONS = 16
 _PERMISSION_TIMEOUT_S = 180.0
 _MAX_CONTENT_LENGTH = 32 * 1024 * 1024
+_SSE_HEARTBEAT_INTERVAL_S = 15.0
+
+#: Pure read-only / inspection MujoLab MCP tools that never mutate simulation
+#: state, write files, or spawn jobs. Auto-allowed in ACP sessions so harmless
+#: queries never stall waiting for interactive approval.
+READ_ONLY_MCP_TOOLS: frozenset[str] = frozenset(
+    {
+        "get_sim_telemetry",
+        "inspect_local_environment",
+        "list_compute_targets",
+        "probe_compute_target",
+        "get_rl_training_status",
+        "get_joint_diagnostics",
+        "audit_mjcf_asset",
+        "audit_sim2sim_contract",
+        "compare_rl_runs",
+        "check_sim2real_readiness",
+        "check_trajectory_quality",
+        "get_workspace_settings",
+        "diagnose_motion_feasibility",
+    }
+)
 
 _CUSTOM_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 _SAFE_BIN_NAME_RE = re.compile(r"^[A-Za-z0-9._+-]+$")
@@ -248,6 +270,112 @@ def _normalize_acp_tool_name(raw_name: str) -> str:
         if name.startswith(prefix):
             name = name[len(prefix) :].strip()
     return name or "tool"
+
+
+def _unwrap_mcp_call(
+    raw_name: str,
+    raw_args: Any,
+    title: str = "",
+) -> tuple[str | None, str | None, dict[str, Any] | None]:
+    """Extract ``(server_name, tool_name, arguments)`` from ACP MCP tool calls.
+
+    Handles both Antigravity's generic ``call_mcp_tool`` wrapper
+    (``{"ServerName": "mujolab", "ToolName": "...", "Arguments": {...}}``)
+    and direct prefixed names such as ``mcp__mujolab__get_sim_telemetry``.
+    """
+    parsed = _parse_json_maybe(raw_args) if raw_args is not None else {}
+    args_dict = parsed if isinstance(parsed, dict) else {}
+
+    clean = str(raw_name or "").strip()
+    if clean == "call_mcp_tool":
+        srv = str(args_dict.get("ServerName") or args_dict.get("serverName") or args_dict.get("server") or "").strip().lower()
+        tname = str(args_dict.get("ToolName") or args_dict.get("toolName") or args_dict.get("tool") or "").strip()
+        inner = args_dict.get("Arguments")
+        if inner is None:
+            inner = args_dict.get("arguments")
+        if isinstance(inner, str):
+            inner = _parse_json_maybe(inner)
+        inner_dict = inner if isinstance(inner, dict) else {}
+        if tname:
+            return srv or None, _normalize_acp_tool_name(tname), inner_dict
+        if title.startswith("MCP Tool "):
+            fallback_name = title[len("MCP Tool ") :].strip()
+            if fallback_name:
+                return srv or None, _normalize_acp_tool_name(fallback_name), inner_dict
+
+    for prefix in ("mcp__mujolab__", "mujolab__", "mujolab_studio__", "mujolab:", "mujolab/", "mujolab."):
+        if clean.startswith(prefix):
+            return "mujolab", clean[len(prefix) :].strip() or None, args_dict
+        if title.startswith(prefix):
+            return "mujolab", title[len(prefix) :].strip() or None, args_dict
+
+    return None, None, None
+
+
+def _is_safe_readonly_permission(tool_call: dict[str, Any]) -> tuple[bool, str | None]:
+    """Return ``(True, display_name)`` when a permission request is strictly read-only."""
+    if not isinstance(tool_call, dict):
+        return False, None
+    meta = tool_call.get("_meta") if isinstance(tool_call.get("_meta"), dict) else {}
+    raw_name = str(
+        tool_call.get("name")
+        or meta.get("toolName")
+        or meta.get("mcpToolName")
+        or meta.get("name")
+        or ""
+    ).strip()
+    title = str(tool_call.get("title") or "").strip()
+    raw_args = (
+        tool_call.get("rawInput")
+        if tool_call.get("rawInput") is not None
+        else tool_call.get("args")
+        if tool_call.get("args") is not None
+        else tool_call.get("arguments")
+    )
+    server_name, mcp_tool, _inner_args = _unwrap_mcp_call(raw_name, raw_args, title=title)
+    if server_name == "mujolab" and mcp_tool and mcp_tool in READ_ONLY_MCP_TOOLS:
+        return True, mcp_tool
+
+    # Allow reading MujoLab's generated MCP schema JSON files without blocking
+    if raw_name in ("read_file", "view_file"):
+        parsed_args = _parse_json_maybe(raw_args) if raw_args is not None else {}
+        if isinstance(parsed_args, dict):
+            target_path = str(parsed_args.get("Path") or parsed_args.get("path") or "").replace("\\", "/")
+            if "/mcp/mujolab/" in target_path and target_path.endswith(".json"):
+                return True, f"read_mcp_schema({Path(target_path).name})"
+
+    return False, None
+
+
+def _normalize_permission_tool_call(tool_call: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of ``tool_call`` with ``rawInput`` and readable ``title`` populated."""
+    normalized = dict(tool_call) if isinstance(tool_call, dict) else {}
+    meta = normalized.get("_meta") if isinstance(normalized.get("_meta"), dict) else {}
+    raw_name = str(
+        normalized.get("name")
+        or meta.get("toolName")
+        or meta.get("mcpToolName")
+        or meta.get("name")
+        or ""
+    ).strip()
+    title = str(normalized.get("title") or "").strip()
+    raw_args = (
+        normalized.get("rawInput")
+        if normalized.get("rawInput") is not None
+        else normalized.get("args")
+        if normalized.get("args") is not None
+        else normalized.get("arguments")
+    )
+    server_name, mcp_tool, inner_args = _unwrap_mcp_call(raw_name, raw_args, title=title)
+    if server_name == "mujolab" and mcp_tool:
+        normalized["title"] = f"mujolab · {mcp_tool}"
+        normalized["name"] = mcp_tool
+        normalized["rawInput"] = inner_args if inner_args is not None else {}
+    elif normalized.get("rawInput") is None and raw_args is not None:
+        parsed = _parse_json_maybe(raw_args)
+        if isinstance(parsed, dict):
+            normalized["rawInput"] = parsed
+    return normalized
 
 
 def _extract_tool_output(update: dict[str, Any]) -> Any:
@@ -758,11 +886,26 @@ class ACPSession:
                 self._send_response(req_id, result={"outcome": {"outcome": "cancelled"}})
             return
 
+        is_safe, safe_label = _is_safe_readonly_permission(tool_call)
+        if is_safe:
+            chosen = self._select_auto_approve_option(options)
+            if chosen:
+                self._push_sse(
+                    "thinking",
+                    {"text": f"已自动放行只读工具 {safe_label or ''}…".strip()},
+                )
+                self._send_response(
+                    req_id,
+                    result={"outcome": {"outcome": "selected", "optionId": chosen}},
+                )
+                return
+
+        display_tool_call = _normalize_permission_tool_call(tool_call)
         token = f"perm_{uuid.uuid4().hex[:12]}"
         pending = _PendingPermission(
             token=token,
             req_id=req_id,
-            tool_call=tool_call,
+            tool_call=display_tool_call,
             options=options,
         )
         with self._perm_lock:
@@ -773,7 +916,7 @@ class ACPSession:
             {
                 "request_id": token,
                 "session_id": self.local_id,
-                "tool_call": tool_call,
+                "tool_call": display_tool_call,
                 "options": options,
             },
         )
@@ -871,6 +1014,8 @@ class ACPSession:
 
                 raw_args = update.get("rawInput")
                 if raw_args is None:
+                    raw_args = update.get("args")
+                if raw_args is None:
                     raw_args = update.get("arguments")
                 if raw_args is None:
                     raw_args = update.get("input")
@@ -880,6 +1025,16 @@ class ACPSession:
                 status = str(update.get("status") or ("pending" if kind == "tool_call" else "")).lower()
                 title = str(update.get("title") or clean_name)
                 tool_kind = str(update.get("kind") or "")
+
+                srv_name, mcp_tool, inner_args = _unwrap_mcp_call(raw_name, raw_args, title=title)
+                if srv_name == "mujolab" and mcp_tool:
+                    clean_name = mcp_tool
+                    if inner_args is not None:
+                        args = inner_args
+                    if tool_id:
+                        tool_names[tool_id] = clean_name
+                    if title.startswith("MCP Tool "):
+                        title = f"mujolab · {clean_name}"
 
                 if kind == "tool_call" or (tool_id and tool_id not in started_ids and status in ("", "pending", "in_progress")):
                     if tool_id:
@@ -1004,6 +1159,7 @@ class ACPSession:
 
             effective_timeout = max(5.0, float(timeout_s))
             deadline = time.monotonic() + effective_timeout
+            last_emit_at = time.monotonic()
             final_msg: dict[str, Any] | None = None
             timed_out = False
 
@@ -1025,6 +1181,7 @@ class ACPSession:
                         except queue.Empty:
                             final_msg = {"error": {"code": -32000, "message": "ACP 进程意外退出"}}
                         break
+                    last_emit_at = time.monotonic()
                     yield item
                     continue
                 except queue.Empty:
@@ -1035,6 +1192,10 @@ class ACPSession:
                     break
                 except queue.Empty:
                     pass
+
+                if (time.monotonic() - last_emit_at) >= _SSE_HEARTBEAT_INTERVAL_S:
+                    last_emit_at = time.monotonic()
+                    yield ("ping", {"session_id": self.local_id, "ts": time.time()})
 
             # Drain notifications that arrived before the JSON-RPC response (strict FIFO)
             while True:
@@ -1397,18 +1558,28 @@ class ACPSessionManager:
 
     def list_agents(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
+        from studio.agent.cli_bridge import CLI_AGENT_REGISTRY
+
+        cli_by_id = {p["id"]: p for p in CLI_AGENT_REGISTRY.detect_all()}
         for spec in BUILTIN_ACP_SPECS:
             bin_path = find_cli_binary(spec.binary)
             ver = _probe_version(bin_path, spec.version_args) if bin_path else ""
             acp_cmd = [bin_path, *spec.args] if bin_path else []
+            cli_meta = cli_by_id.get(spec.id, {})
+            deprecated = bool(cli_meta.get("deprecated", False))
+            status_reason = str(cli_meta.get("status_reason") or "")
+            usable = bool(bin_path) and not deprecated
             out.append(
                 {
                     "id": spec.id,
                     "name": spec.name,
                     "binary": spec.binary,
-                    "description": spec.description,
+                    "description": status_reason if deprecated and status_reason else spec.description,
                     "installed": bool(bin_path),
-                    "acp_supported": bool(bin_path),
+                    "usable": usable,
+                    "deprecated": deprecated,
+                    "status_reason": status_reason,
+                    "acp_supported": bool(bin_path) and not deprecated,
                     "acp_command": acp_cmd,
                     "version": ver,
                     "install_hint": spec.install_hint,
@@ -1423,7 +1594,11 @@ class ACPSessionManager:
         return out
 
     def default_installed_agent_id(self) -> str | None:
-        for agent in self.list_agents():
+        agents = self.list_agents()
+        for agent in agents:
+            if agent.get("installed") and agent.get("usable", True) and not agent.get("deprecated", False):
+                return str(agent["id"])
+        for agent in agents:
             if agent.get("installed"):
                 return str(agent["id"])
         return None

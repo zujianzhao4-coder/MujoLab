@@ -70,21 +70,32 @@ export function mergeAgentCatalog(
     const acp = acpMap.get(p.id);
     seen.add(p.id);
     const acpSupported = Boolean(acp?.acp_supported || p.acp_supported);
+    const deprecated = Boolean(p.deprecated || acp?.deprecated);
+    const usable = p.usable !== undefined ? Boolean(p.usable) : acp?.usable !== undefined ? Boolean(acp.usable) : !deprecated;
+    const statusReason = p.status_reason || acp?.status_reason || '';
     const installed = Boolean(p.installed || acp?.installed);
-    const cliSupported = Boolean(p.installed);
+    const cliSupported = Boolean(p.installed) && usable && !deprecated;
     out.push({
       id: p.id,
       name: p.name || acp?.name || p.id,
       binary: p.binary || acp?.binary || p.id,
-      description: acpSupported && acp?.description ? acp.description : p.description || acp?.description || '',
+      description:
+        deprecated && statusReason
+          ? statusReason
+          : acpSupported && acp?.description
+            ? acp.description
+            : p.description || acp?.description || '',
       installed,
-      acp_supported: acpSupported,
+      acp_supported: acpSupported && usable && !deprecated,
       cli_supported: cliSupported,
       custom: false,
       version: p.version || acp?.version || '',
       install_hint: p.install_hint || acp?.install_hint || '',
       command: acp?.acp_command || acp?.command || p.acp_command,
       protocol: acpSupported ? 'acp' : p.protocol || 'cli',
+      usable,
+      deprecated,
+      status_reason: statusReason,
     });
   }
 

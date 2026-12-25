@@ -1,4 +1,4 @@
-import{r,j as e}from"./react-CAH2-Xdv.js";import{a as K,p as g}from"./shared-C0OSJ_fM.js";import{W as V,a9 as me,N as xe,as as ue,L as R,I as pe,n as ve,a3 as Z,d as fe,v as he,C as be,T as je,a as ge,J as ye,i as Ne}from"./icons-C-sJDjDp.js";import"./three-B9XA6V0b.js";const _e=`<?xml version="1.0"?>
+import{r,j as e}from"./react-CAH2-Xdv.js";import{a as K,p as g}from"./shared-zbl987hz.js";import{W as V,a9 as me,N as xe,as as ue,L as R,I as pe,n as ve,a3 as Z,d as fe,v as he,C as be,T as je,a as ge,J as ye,i as Ne}from"./icons-C-sJDjDp.js";import"./three-B9XA6V0b.js";const _e=`<?xml version="1.0"?>
 <robot name="demo_byor_arm">
   <link name="base_link">
     <visual><geometry><cylinder radius="0.06" length="0.08"/></geometry></visual>

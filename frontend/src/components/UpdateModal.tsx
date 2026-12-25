@@ -504,7 +504,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                     )}
                   </div>
                 </div>
-              ) : !updateCheck.update_available ? (
+              ) : !updateCheck.update_available && !updateCheck.app_needs_refresh ? (
                 <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -535,10 +535,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               ) : (
                 <div className="p-3.5 rounded-xl bg-[#F5F7FA] border border-blue-200/90 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="w-2 h-2 rounded-full bg-[#0071E3]" />
                       <span className="text-[13px] font-semibold text-[#1D1D1F]">
-                        可用新版本 v{updateCheck.latest_version}
+                        {updateCheck.latest_version && updateCheck.latest_version !== updateCheck.current_version
+                          ? `可用新版本 v${updateCheck.latest_version}`
+                          : typeof updateCheck.commits_behind === 'number' && updateCheck.commits_behind > 0
+                            ? '发现远端新提交'
+                            : '桌面应用包待原地同步'}
                       </span>
                       {typeof updateCheck.commits_behind === 'number' &&
                         updateCheck.commits_behind > 0 && (
@@ -546,6 +550,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                             落后 {updateCheck.commits_behind} 次提交
                           </span>
                         )}
+                      {updateCheck.app_needs_refresh && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100/90 text-[10.5px] text-amber-800 font-medium">
+                          MujoLab.app 待同步
+                        </span>
+                      )}
                       {updateCheck.published_at && (
                         <span className="text-[11px] text-slate-400 font-mono-num">
                           {formatPublishedDate(updateCheck.published_at)}
@@ -564,6 +573,16 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                       </a>
                     )}
                   </div>
+
+                  {updateCheck.app_needs_refresh && updateCheck.app_refresh_reason && (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11.5px] text-amber-800">
+                      {updateCheck.app_refresh_reason}
+                    </div>
+                  )}
+
+                  {updateCheck.note && !updateCheck.release_notes && (
+                    <div className="text-[11.5px] text-slate-600">{updateCheck.note}</div>
+                  )}
 
                   {updateCheck.release_notes && (
                     <div className="p-2.5 rounded-lg bg-white border border-slate-200/70 max-h-32 overflow-y-auto text-[11.5px] leading-relaxed text-slate-600 whitespace-pre-wrap">

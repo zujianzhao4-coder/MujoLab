@@ -178,7 +178,9 @@ class AppState:
         exe = VENV_MJPYTHON if VENV_MJPYTHON.exists() else VENV_PYTHON
         if not exe.exists():
             raise FileNotFoundError(f"未找到虚拟环境解释器: {exe}")
-        log_dir = ensure_dir(ROOT_DIR / "logs")
+        from app.desktop_app import default_log_dir
+
+        log_dir = ensure_dir(default_log_dir(ROOT_DIR))
         safe_log_name = re.sub(r"[^0-9A-Za-z_.-]+", "_", str(log_name or "viewer")).strip("._-")[:80] or "viewer"
         stamp = time.strftime("%Y%m%d-%H%M%S")
         log_path = (log_dir / f"{safe_log_name}-{stamp}-{os.getpid()}.log").resolve()

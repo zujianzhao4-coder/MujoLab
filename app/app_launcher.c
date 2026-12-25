@@ -575,24 +575,29 @@ int main(int argc, char *argv[]) {
     }
 
     /* A Finder-launched app gets a minimal PATH; include the venv bin, user
-     * ~/.local/bin (e.g. colab CLI), and standard macOS tool directories. */
+     * ~/.local/bin (e.g. agy/uv/colab CLI), ~/.npm-global/bin (global npm CLIs),
+     * and standard macOS tool directories. */
     char venv_bin[PATH_MAX];
     snprintf(venv_bin, sizeof(venv_bin), "%s/.venv/bin", root);
     char local_bin[PATH_MAX];
+    char npm_global_bin[PATH_MAX];
     const char *home = getenv("HOME");
     if (home != NULL && home[0] != '\0') {
         snprintf(local_bin, sizeof(local_bin), "%s/.local/bin", home);
+        snprintf(npm_global_bin, sizeof(npm_global_bin), "%s/.npm-global/bin", home);
     } else {
         local_bin[0] = '\0';
+        npm_global_bin[0] = '\0';
     }
     const char *old_path = getenv("PATH");
-    size_t path_len = strlen(venv_bin) + strlen(local_bin) + (old_path ? strlen(old_path) : 0) + 128;
+    size_t path_len = strlen(venv_bin) + strlen(local_bin) + strlen(npm_global_bin) +
+                      (old_path ? strlen(old_path) : 0) + 128;
     char *new_path = (char *)malloc(path_len);
     if (new_path != NULL) {
-        if (local_bin[0] != '\0') {
+        if (local_bin[0] != '\0' && npm_global_bin[0] != '\0') {
             snprintf(new_path, path_len,
-                     "%s:%s:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:%s",
-                     venv_bin, local_bin, old_path ? old_path : "");
+                     "%s:%s:%s:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:%s",
+                     venv_bin, local_bin, npm_global_bin, old_path ? old_path : "");
         } else {
             snprintf(new_path, path_len,
                      "%s:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:%s",

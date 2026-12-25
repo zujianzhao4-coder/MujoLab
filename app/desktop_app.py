@@ -337,6 +337,16 @@ def _send_signal(pid: int, sig: int) -> bool:
         return False
 
 
+def _is_under_desktop(path: Path) -> bool:
+    """True when ``path`` resolves inside ``~/Desktop`` (avoid touching TCC-protected dirs)."""
+    try:
+        desktop = (Path.home() / "Desktop").resolve()
+        path.resolve().relative_to(desktop)
+        return True
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 def terminate_stale_instances(port: int = PREFERRED_PORT, pid_file: Path | None = None,
                               timeout: float = STALE_TERM_TIMEOUT) -> list[int]:
     """Stop any previous copy that still owns the PID file, the port or the cwd.
@@ -361,7 +371,7 @@ def terminate_stale_instances(port: int = PREFERRED_PORT, pid_file: Path | None 
     recorded = read_pid_file(target)
     if recorded is not None:
         _consider(recorded)
-    if pid_file is None and LEGACY_PID_FILE != target:
+    if pid_file is None and LEGACY_PID_FILE != target and not _is_under_desktop(ROOT_DIR):
         legacy_recorded = read_pid_file(LEGACY_PID_FILE)
         if legacy_recorded is not None:
             _consider(legacy_recorded)

@@ -737,3 +737,48 @@ def test_relaunch_endpoint_desktop_and_web_modes(
     res4 = client.post("/api/system/update/relaunch")
     assert res4.status_code == 200
     assert (tmp_path / "logs" / "relaunch.log").exists()
+
+
+def test_update_check_detects_commits_behind_without_new_tag(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_dir = tmp_path / "git_repo"
+    repo_dir.mkdir()
+    (repo_dir / ".git").mkdir()
+    (repo_dir / "VERSION").write_text("2.2.0\n", encoding="utf-8")
+
+    invalidate_update_cache()
+    monkeypatch.setattr(updater, "_git_fetch_origin", lambda *_a, **_kw: True)
+    monkeypatch.setattr(updater, "_git_commits_behind", lambda *_a, **_kw: (3, "origin/main"))
+    monkeypatch.setattr(
+        updater,
+        "_fetch_github_json",
+        lambda *_a, **_kw: (None, 404, "未找到 GitHub Release"),
+    )
+    monkeypatch.setattr(updater, "_probe_git_ls_remote_tags", lambda *_a, **_kw: (False, ""))
+    monkeypatch.setattr(updater, "resolve_installed_macos_app", lambda *_a, **_kw: None)
+
+    res = check_for_updates(force=True, repo="example-org/mujolab", root_dir=repo_dir)
+    assert res["ok"] is True
+    assert res["commits_behind"] == 3
+    assert res["behind_ref"] == "origin/main"
+    assert res["update_available"] is True
+    assert res["network_ok"] is True
+    assert "3 次提交" in res["note"]
+    invalidate_update_cache()
+
+
+def test_desktop_app_is_under_desktop_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import desktop_app
+
+    fake_home = tmp_path / "home"
+    desktop_proj = fake_home / "Desktop" / "MujoLab"
+    normal_proj = fake_home / "Projects" / "MujoLab"
+    desktop_proj.mkdir(parents=True)
+    normal_proj.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: fake_home))
+
+    assert desktop_app._is_under_desktop(desktop_proj) is True
+    assert desktop_app._is_under_desktop(normal_proj) is False
+

@@ -43,7 +43,12 @@ export interface UpdateCheckResult {
   release_notes: string;
   published_at?: string;
   install_mode: string;
-  commits_behind?: number;
+  commits_behind?: number | null;
+  behind_ref?: string;
+  app_bundle_path?: string | null;
+  app_bundle_version?: string;
+  app_needs_refresh?: boolean;
+  app_refresh_reason?: string;
   can_auto_update: boolean;
   upgrade_hint?: string;
   network_ok: boolean;

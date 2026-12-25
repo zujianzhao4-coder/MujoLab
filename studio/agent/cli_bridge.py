@@ -296,6 +296,9 @@ class CLIAgentInfo:
     acp_supported: bool = False
     acp_command: tuple[str, ...] = ()
     protocol: str = "cli"
+    usable: bool = True
+    deprecated: bool = False
+    status_reason: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -313,6 +316,9 @@ class CLIAgentInfo:
             "acp_supported": self.acp_supported,
             "acp_command": list(self.acp_command),
             "protocol": self.protocol,
+            "usable": self.usable,
+            "deprecated": self.deprecated,
+            "status_reason": self.status_reason,
         }
 
 
@@ -331,9 +337,17 @@ class CLIAgentProvider(ABC):
         py = studio_python_executable()
         return f"{py} -m studio.agent.mcp_server"
 
+    def _probe_availability(self, binary_path: str) -> tuple[bool, bool, str]:
+        """Return ``(usable, deprecated, status_reason)`` for an installed binary."""
+        _ = binary_path
+        return True, False, ""
+
     def detect(self) -> CLIAgentInfo:
         path = find_cli_binary(self.binary)
         ver = _probe_version(path) if path else ""
+        usable, deprecated, status_reason = (
+            self._probe_availability(path) if path else (False, False, "")
+        )
         acp_cmd: list[str] = []
         try:
             from studio.agent.acp_client import detect_builtin_acp_command
@@ -341,7 +355,7 @@ class CLIAgentProvider(ABC):
             acp_cmd = detect_builtin_acp_command(self.id)
         except Exception:
             acp_cmd = []
-        acp_supported = bool(acp_cmd)
+        acp_supported = bool(acp_cmd) and not deprecated
         if acp_supported:
             protocol = "acp"
         elif self.supports_stream_json:
@@ -352,7 +366,7 @@ class CLIAgentProvider(ABC):
             id=self.id,
             name=self.name,
             binary=self.binary,
-            description=self.description,
+            description=status_reason if deprecated and status_reason else self.description,
             installed=bool(path),
             binary_path=path or "",
             version=ver,
@@ -363,6 +377,9 @@ class CLIAgentProvider(ABC):
             acp_supported=acp_supported,
             acp_command=tuple(acp_cmd),
             protocol=protocol,
+            usable=usable,
+            deprecated=deprecated,
+            status_reason=status_reason,
         )
 
     @abstractmethod
@@ -447,6 +464,83 @@ class AgyCLIProvider(CLIAgentProvider):
             state["emitted_text"] = True
             return [("delta", {"text": line})]
         if not isinstance(obj, dict):
+            return []
+
+        ev_event = str(obj.get("event") or "")
+        # AGY CLI 1.6+ NDJSON protocol: {"event": "init" | "step_update" | "result", ...}
+        if ev_event:
+            if ev_event == "init":
+                init_info = obj.get("init") if isinstance(obj.get("init"), dict) else {}
+                perm_mode = str(init_info.get("permission_mode") or "").strip()
+                msg = f"Antigravity CLI 已连接（{perm_mode or 'ready'}）…"
+                return [("thinking", {"text": msg})]
+            if ev_event == "step_update":
+                su = obj.get("step_update") if isinstance(obj.get("step_update"), dict) else {}
+                step_type = str(su.get("step_type") or "")
+                step_state = str(su.get("state") or "").upper()
+                step_idx = str(su.get("step_index") if su.get("step_index") is not None else "")
+                events: list[tuple[str, dict[str, Any]]] = []
+                if step_type == "thinking":
+                    txt = str(su.get("thinking_delta") or su.get("text_delta") or su.get("text") or "").strip()
+                    if txt:
+                        events.append(("thinking", {"text": txt[:240]}))
+                elif step_type == "tool":
+                    raw_tname = str(su.get("tool_name") or "")
+                    tinfo = su.get("tool_info") if isinstance(su.get("tool_info"), dict) else {}
+                    tname = _strip_mcp_prefix(raw_tname or str(tinfo.get("name") or "tool"))
+                    tparams = tinfo.get("parameters") if isinstance(tinfo.get("parameters"), dict) else {}
+                    if tname == "call_mcp_tool":
+                        srv = str(tparams.get("ServerName") or "").lower()
+                        inner_name = str(tparams.get("ToolName") or "").strip()
+                        if srv == "mujolab" and inner_name:
+                            tname = inner_name
+                            inner_args = tparams.get("Arguments")
+                            tparams = inner_args if isinstance(inner_args, dict) else {}
+                    elif tname == "run_command" and isinstance(tparams.get("CommandLine"), str):
+                        cli_hit = _extract_agent_cli_invocation(tparams["CommandLine"])
+                        if cli_hit is not None:
+                            tname, tparams = cli_hit
+                    tid = f"agy_step_{step_idx}" if step_idx else f"agy_{len(state.get('tool_names', {}))}"
+                    if step_state == "ACTIVE":
+                        state.setdefault("tool_names", {})[tid] = tname
+                        events.append(("tool_call", {"id": tid, "name": tname, "arguments": tparams}))
+                    elif step_state in ("DONE", "FAILED", "ERROR"):
+                        tname = state.get("tool_names", {}).get(tid, tname)
+                        raw_out = tinfo.get("output")
+                        parsed = _parse_json_maybe(raw_out) if raw_out is not None else {}
+                        if not isinstance(parsed, dict):
+                            parsed = {"ok": step_state == "DONE", "result": parsed}
+                        tool_ok = step_state == "DONE" and bool(parsed.get("ok", True))
+                        if tid not in state.get("tool_names", {}):
+                            state.setdefault("tool_names", {})[tid] = tname
+                            events.append(("tool_call", {"id": tid, "name": tname, "arguments": tparams}))
+                        events.append(("tool_result", {"id": tid, "name": tname, "ok": tool_ok, "result": parsed}))
+                        events.extend(_derive_tool_result_events(tname, tool_ok, parsed))
+                elif step_type == "agent_response":
+                    delta = su.get("text_delta")
+                    if isinstance(delta, str) and delta:
+                        state["emitted_text"] = True
+                        events.append(("delta", {"text": delta}))
+                elif step_type == "error":
+                    err_txt = str(su.get("error") or su.get("message") or "Antigravity CLI 执行出错")
+                    state["emitted_error"] = True
+                    events.append(("error", {"error": err_txt}))
+                return events
+            if ev_event == "result":
+                res = obj.get("result") if isinstance(obj.get("result"), dict) else {}
+                status = str(res.get("status") or "").upper()
+                resp_text = str(res.get("response") or "")
+                err_text = str(res.get("error") or res.get("message") or "")
+                if status in ("ERROR", "FAILED"):
+                    state["emitted_error"] = True
+                    return [("error", {"error": err_text or resp_text or "Antigravity CLI 执行返回错误"})]
+                if resp_text and not state.get("emitted_text"):
+                    state["emitted_text"] = True
+                    return [("delta", {"text": resp_text})]
+                return []
+            if ev_event == "error":
+                state["emitted_error"] = True
+                return [("error", {"error": str(obj.get("message") or obj.get("error") or "Antigravity CLI 执行出错")})]
             return []
 
         ev_type = str(obj.get("type") or "")
@@ -696,6 +790,29 @@ class ClaudeCodeCLIProvider(CLIAgentProvider):
         return events
 
 
+_GEMINI_DEPRECATION_MARKERS = (
+    "no longer supported for gemini code assist for individuals",
+    "unsupported_client",
+    "migrate to the antigravity suite",
+)
+
+
+def _format_gemini_error(raw_text: str) -> str:
+    lower = (raw_text or "").lower()
+    if any(marker in lower for marker in _GEMINI_DEPRECATION_MARKERS):
+        return (
+            "Google 已停止支持个人版 Gemini CLI（UNSUPPORTED_CLIENT），"
+            "官方建议迁移至 Antigravity。请直接在顶部下拉框切换到本机「Antigravity CLI (AGY)」。"
+        )
+    return raw_text or "Gemini CLI 执行出错"
+
+
+_GEMINI_PROBE_CACHE: dict[str, tuple[float, tuple[bool, bool, str]]] = {}
+_GEMINI_PROBE_INFLIGHT: set[str] = set()
+_GEMINI_PROBE_CACHE_TTL_S = 600.0
+_GEMINI_PROBE_LOCK = threading.Lock()
+
+
 class GeminiCLIProvider(CLIAgentProvider):
     """Local Gemini CLI (``gemini -p <prompt> -o stream-json``)."""
 
@@ -706,6 +823,54 @@ class GeminiCLIProvider(CLIAgentProvider):
     supports_mcp = True
     supports_stream_json = True
     install_hint = "npm install -g @google/gemini-cli && gemini"
+
+    def _run_availability_probe(self, binary_path: str) -> tuple[bool, bool, str]:
+        result: tuple[bool, bool, str] = (True, False, "")
+        try:
+            env = os.environ.copy()
+            env["PATH"] = _augmented_path()
+            proc = subprocess.run(
+                [binary_path, "-p", "ping", "-o", "json"],
+                capture_output=True,
+                text=True,
+                timeout=15.0,
+                env=env,
+                check=False,
+            )
+            combined = f"{proc.stdout or ''}\n{proc.stderr or ''}".lower()
+            if any(marker in combined for marker in _GEMINI_DEPRECATION_MARKERS):
+                result = (
+                    False,
+                    True,
+                    "Google 已停用个人版 Gemini CLI（提示迁移至 Antigravity），请改用「Antigravity CLI (AGY)」。",
+                )
+        except Exception:
+            result = (True, False, "")
+        with _GEMINI_PROBE_LOCK:
+            _GEMINI_PROBE_CACHE[binary_path] = (time.monotonic(), result)
+            _GEMINI_PROBE_INFLIGHT.discard(binary_path)
+        try:
+            CLI_AGENT_REGISTRY.invalidate_cache()
+        except Exception:
+            pass
+        return result
+
+    def _probe_availability(self, binary_path: str) -> tuple[bool, bool, str]:
+        """Return cached Gemini CLI status immediately; warm the probe asynchronously."""
+        now = time.monotonic()
+        with _GEMINI_PROBE_LOCK:
+            cached = _GEMINI_PROBE_CACHE.get(binary_path)
+            if cached is not None and (now - cached[0]) < _GEMINI_PROBE_CACHE_TTL_S:
+                return cached[1]
+            if binary_path not in _GEMINI_PROBE_INFLIGHT:
+                _GEMINI_PROBE_INFLIGHT.add(binary_path)
+                threading.Thread(
+                    target=self._run_availability_probe,
+                    args=(binary_path,),
+                    name="gemini-deprecation-probe",
+                    daemon=True,
+                ).start()
+        return (True, False, "")
 
     def mcp_setup_command(self) -> str:
         py = studio_python_executable()
@@ -792,7 +957,7 @@ class GeminiCLIProvider(CLIAgentProvider):
             return events
         if ev_type == "error":
             state["emitted_error"] = True
-            return [("error", {"error": str(obj.get("message") or obj.get("error") or "Gemini CLI 执行出错")})]
+            return [("error", {"error": _format_gemini_error(str(obj.get("message") or obj.get("error") or ""))})]
         return []
 
 
@@ -1053,7 +1218,11 @@ class CLIAgentRegistry:
         return detected
 
     def default_installed_id(self) -> str | None:
-        for info in self.detect_all():
+        providers = self.detect_all()
+        for info in providers:
+            if info["installed"] and info.get("usable", True) and not info.get("deprecated", False):
+                return str(info["id"])
+        for info in providers:
             if info["installed"]:
                 return str(info["id"])
         return None
@@ -1287,6 +1456,8 @@ class CLIAgentRegistry:
 
             if not timed_out and rc != 0 and not state.get("emitted_text") and not state.get("emitted_error"):
                 err_tail = " | ".join(stderr_lines[-4:]) if stderr_lines else f"进程退出码 {rc}"
+                if provider.id == "gemini":
+                    err_tail = _format_gemini_error(err_tail)
                 yield ("error", {"error": f"{provider.name} 执行失败：{err_tail}"})
             yield (
                 "done",

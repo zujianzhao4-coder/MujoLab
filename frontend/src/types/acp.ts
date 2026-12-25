@@ -13,6 +13,9 @@ export interface CLIAgentProviderInfo {
   acp_supported?: boolean;
   acp_command?: string[];
   protocol?: 'acp' | 'stream-json' | 'cli' | string;
+  usable?: boolean;
+  deprecated?: boolean;
+  status_reason?: string;
 }
 
 export interface ACPAgentInfo {
@@ -25,6 +28,9 @@ export interface ACPAgentInfo {
   binary_path?: string;
   custom?: boolean;
   install_hint?: string;
+  usable?: boolean;
+  deprecated?: boolean;
+  status_reason?: string;
 }
 
 export interface ACPConfigOptionChoice {
@@ -74,9 +80,11 @@ export interface ACPPermissionRequest {
   session_id: string;
   tool_call?: {
     toolCallId?: string;
+    name?: string;
     title?: string;
     kind?: string;
     rawInput?: Record<string, unknown>;
+    args?: Record<string, unknown>;
   };
   options: ACPPermissionOption[];
   resolved?: boolean;

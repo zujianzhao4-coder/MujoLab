@@ -257,3 +257,132 @@ def test_agent_cli_script_commands(tmp_path: Path) -> None:
     assert call_data["ok"] is True
     assert call_data["grade"] == "A"
     assert build_mcp_server_config()["mcpServers"]["mujolab"]["args"] == ["-m", "studio.agent.mcp_server"]
+
+
+def test_agy_event_stream_json_parser_and_gemini_deprecation() -> None:
+    from studio.agent.cli_bridge import AgyCLIProvider, _format_gemini_error
+
+    agy = AgyCLIProvider()
+    st: dict[str, Any] = {}
+
+    ev_init = agy.parse_output_line(
+        json.dumps({"event": "init", "init": {"permission_mode": "request-review"}}),
+        st,
+    )
+    assert ev_init[0][0] == "thinking"
+
+    ev_tool_start = agy.parse_output_line(
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 3,
+                    "state": "ACTIVE",
+                    "step_type": "tool",
+                    "tool_name": "call_mcp_tool",
+                    "tool_info": {
+                        "name": "call_mcp_tool",
+                        "parameters": {
+                            "ServerName": "mujolab",
+                            "ToolName": "get_sim_telemetry",
+                            "Arguments": {},
+                        },
+                    },
+                },
+            }
+        ),
+        st,
+    )
+    assert ev_tool_start == [
+        ("tool_call", {"id": "agy_step_3", "name": "get_sim_telemetry", "arguments": {}})
+    ]
+
+    ev_tool_done = agy.parse_output_line(
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 3,
+                    "state": "DONE",
+                    "step_type": "tool",
+                    "tool_name": "call_mcp_tool",
+                    "tool_info": {"output": json.dumps({"ok": True, "base_z": 0.91})},
+                },
+            }
+        ),
+        st,
+    )
+    assert ev_tool_done[0][0] == "tool_result"
+    assert ev_tool_done[0][1]["name"] == "get_sim_telemetry"
+    assert ev_tool_done[0][1]["ok"] is True
+
+    ev_delta = agy.parse_output_line(
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 4,
+                    "state": "ACTIVE",
+                    "step_type": "agent_response",
+                    "text_delta": "测试成功",
+                },
+            }
+        ),
+        st,
+    )
+    assert ev_delta == [("delta", {"text": "测试成功"})]
+
+    # Result does not duplicate text already streamed via text_delta
+    assert (
+        agy.parse_output_line(
+            json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "测试成功"}}),
+            st,
+        )
+        == []
+    )
+
+    # Deprecated Gemini CLI error message becomes actionable Chinese guidance
+    friendly = _format_gemini_error(
+        "IneligibleTierError: This client is no longer supported for Gemini Code Assist for individuals. "
+        "reasonCode: UNSUPPORTED_CLIENT"
+    )
+    assert "Antigravity CLI (AGY)" in friendly
+
+    # Registry default_installed_id skips deprecated providers
+    class _StubProvider(CLIAgentProvider):
+        def __init__(self, pid: str, *, deprecated: bool) -> None:
+            self.id = pid
+            self.name = pid
+            self.binary = pid
+            self.description = pid
+            self._deprecated = deprecated
+
+        def detect(self) -> Any:
+            from studio.agent.cli_bridge import CLIAgentInfo
+
+            return CLIAgentInfo(
+                id=self.id,
+                name=self.name,
+                binary=self.binary,
+                description=self.description,
+                installed=True,
+                binary_path=f"/usr/bin/{self.binary}",
+                version="1.0",
+                supports_mcp=True,
+                supports_stream_json=True,
+                install_hint="",
+                mcp_setup_cmd="",
+                usable=not self._deprecated,
+                deprecated=self._deprecated,
+            )
+
+        def build_command(self, binary_path: str, prompt: str, *, mcp_config_path: Path, model: str | None = None) -> list[str]:
+            return [binary_path, prompt]
+
+    reg = CLIAgentRegistry()
+    reg._providers.clear()
+    reg.invalidate_cache()
+    reg.register(_StubProvider("gemini", deprecated=True))
+    reg.register(_StubProvider("agy", deprecated=False))
+    assert reg.default_installed_id() == "agy"
+
