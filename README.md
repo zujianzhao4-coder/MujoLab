@@ -10,7 +10,7 @@ MuJoCo 4.x 跨本体机器人仿真工作台：60Hz Three.js 视口、GMR 视频
 
 ### 方式 1 · 0 安装浏览器直开（GitHub Codespaces）
 
-在 GitHub 打开 [zujianzhao4-coder/mujolab](https://github.com/zujianzhao4-coder/mujolab) → **Code → Codespaces → Create codespace**。`.devcontainer/devcontainer.json` 会使用 `uv` 自动创建 Python 3.12 环境、安装精简核心包并转发 `8765` 端口；启动后内置零网格人形模型直接可用：
+在 GitHub 打开 [zujianzhao4-coder/robotera-mujoco-studio](https://github.com/zujianzhao4-coder/robotera-mujoco-studio) → **Code → Codespaces → Create codespace**。`.devcontainer/devcontainer.json` 会使用 `uv` 自动创建 Python 3.12 环境、安装精简核心包并转发 `8765` 端口；启动后内置零网格人形模型直接可用：
 
 ```bash
 ./.venv/bin/mujolab serve --host 0.0.0.0 --port 8765
@@ -19,7 +19,7 @@ MuJoCo 4.x 跨本体机器人仿真工作台：60Hz Three.js 视口、GMR 视频
 ### 方式 2 · Docker 一行启动
 
 ```bash
-git clone https://github.com/zujianzhao4-coder/mujolab.git
+git clone https://github.com/zujianzhao4-coder/robotera-mujoco-studio.git
 cd mujolab
 docker compose up
 ```
@@ -29,7 +29,7 @@ docker compose up
 ### 方式 3 · 本机 15 秒极速安装（`uv` / 跨平台 Core & Full）
 
 ```bash
-git clone https://github.com/zujianzhao4-coder/mujolab.git
+git clone https://github.com/zujianzhao4-coder/robotera-mujoco-studio.git
 cd mujolab
 
 # macOS / Linux（默认安装 ~60 MB 精简核心，支持 --full / --fetch-models / --mirror tsinghua）
@@ -185,4 +185,4 @@ python3 scripts/bootstrap.py --check
 npm --prefix frontend run typecheck && npm --prefix frontend run build
 ```
 
-本项目代码采用 [MIT License](LICENSE)；第三方机器人模型与预训练策略沿用各自上游许可证。仓库地址：[https://github.com/zujianzhao4-coder/mujolab](https://github.com/zujianzhao4-coder/mujolab)。贡献说明见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全披露见 [SECURITY.md](SECURITY.md)。
+本项目代码采用 [MIT License](LICENSE)；第三方机器人模型与预训练策略沿用各自上游许可证。仓库地址：[https://github.com/zujianzhao4-coder/robotera-mujoco-studio](https://github.com/zujianzhao4-coder/robotera-mujoco-studio)。贡献说明见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全披露见 [SECURITY.md](SECURITY.md)。

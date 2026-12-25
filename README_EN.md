@@ -10,7 +10,7 @@ MuJoCo 4.x robotics simulation workbench with a 60Hz Three.js viewport, GMR vide
 
 ### Tier 1 · Zero-Install in Browser (GitHub Codespaces)
 
-Open [zujianzhao4-coder/mujolab](https://github.com/zujianzhao4-coder/mujolab) on GitHub → **Code → Codespaces → Create codespace**. `.devcontainer/devcontainer.json` creates a Python 3.12 `.venv` with `uv`, installs the core package, auto-forwards port `8765`, and boots directly onto the built-in zero-mesh humanoid:
+Open [zujianzhao4-coder/robotera-mujoco-studio](https://github.com/zujianzhao4-coder/robotera-mujoco-studio) on GitHub → **Code → Codespaces → Create codespace**. `.devcontainer/devcontainer.json` creates a Python 3.12 `.venv` with `uv`, installs the core package, auto-forwards port `8765`, and boots directly onto the built-in zero-mesh humanoid:
 
 ```bash
 ./.venv/bin/mujolab serve --host 0.0.0.0 --port 8765
@@ -19,7 +19,7 @@ Open [zujianzhao4-coder/mujolab](https://github.com/zujianzhao4-coder/mujolab) o
 ### Tier 2 · One-Line Docker
 
 ```bash
-git clone https://github.com/zujianzhao4-coder/mujolab.git
+git clone https://github.com/zujianzhao4-coder/robotera-mujoco-studio.git
 cd mujolab
 docker compose up
 ```
@@ -29,7 +29,7 @@ Open `http://127.0.0.1:8765`. Mounts `./models`, `./policies`, and `./exports` a
 ### Tier 3 · Local 15s Setup (`uv` / Cross-Platform Core & Full)
 
 ```bash
-git clone https://github.com/zujianzhao4-coder/mujolab.git
+git clone https://github.com/zujianzhao4-coder/robotera-mujoco-studio.git
 cd mujolab
 
 # macOS / Linux (defaults to lightweight ~60 MB core; supports --full / --fetch-models / --mirror tsinghua)
@@ -169,4 +169,4 @@ npm --prefix frontend run typecheck && npm --prefix frontend run build
 
 ## License
 
-Code in this repository is licensed under the [MIT License](LICENSE). Third-party robot models and policy weights remain under their upstream licenses in [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md). Repository: [https://github.com/zujianzhao4-coder/mujolab](https://github.com/zujianzhao4-coder/mujolab). See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+Code in this repository is licensed under the [MIT License](LICENSE). Third-party robot models and policy weights remain under their upstream licenses in [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md). Repository: [https://github.com/zujianzhao4-coder/robotera-mujoco-studio](https://github.com/zujianzhao4-coder/robotera-mujoco-studio). See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

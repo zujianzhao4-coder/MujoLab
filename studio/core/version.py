@@ -13,8 +13,8 @@ from typing import Any
 from studio.core.config import ROOT_DIR
 
 APP_NAME = "MujoLab"
-DEFAULT_UPDATE_REPO = "zujianzhao4-coder/mujolab"
-_FALLBACK_VERSION = "2.1.0"
+DEFAULT_UPDATE_REPO = "zujianzhao4-coder/robotera-mujoco-studio"
+_FALLBACK_VERSION = "2.2.0"
 
 _SEMVER_RE = re.compile(
     r"^\s*[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+][0-9A-Za-z._-]+)?\s*$"

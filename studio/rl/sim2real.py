@@ -1377,11 +1377,13 @@ def _render_target_adapter_code(target_sdk: str) -> tuple[str, str]:
         raw = self._sock.recv(65535)
         pkt = json.loads(raw.decode("utf-8"))
         st = RobotState(
-            q=np.asarray(pkt["q"], dtype=np.float64),
-            dq=np.asarray(pkt["dq"], dtype=np.float64),
-            quat_wxyz=np.asarray(pkt.get("quat_wxyz", [1.0, 0.0, 0.0, 0.0]), dtype=np.float64),
-            omega_body=np.asarray(pkt.get("omega_body", [0.0, 0.0, 0.0]), dtype=np.float64),
-            timestamp=float(pkt.get("timestamp", time.time())),
+            q=np.asarray(pkt["q"], dtype=np.float32),
+            dq=np.asarray(pkt["dq"], dtype=np.float32),
+            gyro=np.asarray(pkt.get("omega_body", pkt.get("gyro", [0.0, 0.0, 0.0])), dtype=np.float32),
+            projected_gravity=_quat_wxyz_to_projected_gravity(
+                np.asarray(pkt.get("quat_wxyz", [1.0, 0.0, 0.0, 0.0]), dtype=np.float64)
+            ),
+            timestamp_s=time.monotonic(),
         )
         self._last_state = st
         return st
@@ -1470,17 +1472,23 @@ def _render_target_adapter_code(target_sdk: str) -> tuple[str, str]:
         n = len(self.joint_names)
         if msg is None:
             return RobotState(
-                q=np.zeros(n, dtype=np.float64),
-                dq=np.zeros(n, dtype=np.float64),
-                quat_wxyz=np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64),
-                omega_body=np.zeros(3, dtype=np.float64),
-                timestamp=time.time(),
+                q=np.zeros(n, dtype=np.float32),
+                dq=np.zeros(n, dtype=np.float32),
+                gyro=np.zeros(3, dtype=np.float32),
+                projected_gravity=np.array([0.0, 0.0, -1.0], dtype=np.float32),
+                timestamp_s=time.monotonic(),
             )
-        q = np.array([float(msg.motor_state[i].q) for i in range(n)], dtype=np.float64)
-        dq = np.array([float(msg.motor_state[i].dq) for i in range(n)], dtype=np.float64)
+        q = np.array([float(msg.motor_state[i].q) for i in range(n)], dtype=np.float32)
+        dq = np.array([float(msg.motor_state[i].dq) for i in range(n)], dtype=np.float32)
         quat = np.asarray(msg.imu_state.quaternion, dtype=np.float64)
-        gyro = np.asarray(msg.imu_state.gyroscope, dtype=np.float64)
-        return RobotState(q=q, dq=dq, quat_wxyz=quat, omega_body=gyro, timestamp=time.time())
+        gyro = np.asarray(msg.imu_state.gyroscope, dtype=np.float32)
+        return RobotState(
+            q=q,
+            dq=dq,
+            gyro=gyro,
+            projected_gravity=_quat_wxyz_to_projected_gravity(quat),
+            timestamp_s=time.monotonic(),
+        )
 
     def send_command(self, q_target: np.ndarray, tau_ff: np.ndarray, kp: np.ndarray, kd: np.ndarray) -> None:
         if self._pub is None or self._cmd_factory is None:
@@ -1575,11 +1583,11 @@ def _render_target_adapter_code(target_sdk: str) -> tuple[str, str]:
 
             rclpy.spin_once(self._node, timeout_sec=0.002)
         return RobotState(
-            q=self._q.copy(),
-            dq=self._dq.copy(),
-            quat_wxyz=self._quat.copy(),
-            omega_body=self._omega.copy(),
-            timestamp=time.time(),
+            q=self._q.astype(np.float32).copy(),
+            dq=self._dq.astype(np.float32).copy(),
+            gyro=self._omega.astype(np.float32).copy(),
+            projected_gravity=_quat_wxyz_to_projected_gravity(self._quat),
+            timestamp_s=time.monotonic(),
         )
 
     def send_command(self, q_target: np.ndarray, tau_ff: np.ndarray, kp: np.ndarray, kd: np.ndarray) -> None:
@@ -1681,6 +1689,23 @@ import onnxruntime as ort
 
 TARGET_SDK = __TARGET_SDK_REPR__
 TARGET_ADAPTER_CLASS = __TARGET_ADAPTER_CLASS_REPR__
+
+
+def _quat_wxyz_to_projected_gravity(quat_wxyz: np.ndarray) -> np.ndarray:
+    """Gravity unit vector [0, 0, -1] expressed in the body frame."""
+    q = np.asarray(quat_wxyz, dtype=np.float64).reshape(4)
+    norm = float(np.linalg.norm(q))
+    if not math.isfinite(norm) or norm < 1e-8:
+        return np.array([0.0, 0.0, -1.0], dtype=np.float32)
+    qw, qx, qy, qz = (float(v) / norm for v in q)
+    return np.array(
+        [
+            2.0 * (-qz * qx + qw * qy),
+            -2.0 * (qz * qy + qw * qx),
+            1.0 - 2.0 * (qw * qw + qz * qz),
+        ],
+        dtype=np.float32,
+    )
 
 
 @dataclass

@@ -111,7 +111,7 @@ Bounded Trust-Region Reflective optimization (`scipy.optimize.least_squares(...,
 | Median rel. error: `frictionloss` | **`10.67%`** | `98.02%` | `98.55%` |
 | Median rel. error: `armature_scale` | **`15.51%`** | `25.74%` | **`15.92%`** |
 | Discrete lag exact match (`{0,1,2}` steps) | `12/15` (`80.0%`) | `7/15` (`46.7%`) | **`14/15` (`93.3%`)** |
-| Mean wall time per trial | `2.77 s` | `7.30 s` | `13.23 s` |
+| Mean wall time per trial | `2.88 s` | `7.41 s` | `13.23 s` |
 
 All three Go2 lag errors (seeds `2, 4, 6`) map true `20 ms` delay to `0 ms` while pushing `armature_scale` to its upper bound (`5.05–6.0×`), isolating delay--armature confounding. Seed `8` starts near nominal (`3.03° → 5.33°`, `-76.1%`), pulling the mean reduction below the `95.6%` median. On `robotera_l7`, unbraked zero-passive-damping joints hit hard limits under open-loop torque excitation (`66.31°` baseline RMSE, `7/15` lag), whereas **closed-loop PD trajectory tracking** eliminates joint-stop saturation (`2.02° → 0.58°`), lifts exact lag recovery to **`14/15` (`93.3%`)**, cuts `kp_scale` error `3.6×` (`25.76% → 7.14%`), and matches Go2's `armature_scale` accuracy (`15.92%`), while revealing that active PD feedback masks passive joint damping and sub-Nm `frictionloss` (`98.6%`).
 

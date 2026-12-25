@@ -127,6 +127,17 @@ def test_benchmark_report_headline_metrics_match_json_sources() -> None:
     assert f"{pd_med_red:.1f}%" in report_txt
     assert f"{pd_delay_cnt}/15" in report_txt
 
+    # Verify SysID mean wall times match serialized JSON across BOTH report and LaTeX manuscript
+    tex_txt = (ROOT_DIR / "docs" / "paper" / "mujolab_bench_paper.tex").read_text(encoding="utf-8")
+    go2_rt = ts["summary"]["runtime_sec"]["mean"]
+    l7_rt = ts["secondary_embodiment_robotera_l7"]["summary"]["runtime_sec"]["mean"]
+    pd_rt = pd_block["summary"]["runtime_sec"]["mean"]
+    for rt in (go2_rt, l7_rt, pd_rt):
+        assert f"`{rt:.2f} s`" in report_txt
+        assert f"${rt:.2f}$" in tex_txt
+    assert r"mjx\_training.mean\_steps\_per\_sec" in tex_txt
+    assert r"mjx\_throughput.mean\_steps\_per\_sec" not in tex_txt
+
 
 def test_strict_rfc8259_json_no_nan_or_infinity() -> None:
     def _reject_const(tok: str) -> None:
@@ -181,3 +192,68 @@ def test_g1_vector_action_scale_readiness_and_sdk_self_tests(tmp_path: Path) -> 
             check=False,
         )
         assert proc.returncode == 0, f"{pid}/{sdk} --self-test failed:\n{proc.stdout}\n{proc.stderr}"
+
+
+def test_all_four_exported_sdk_bridges_read_state_and_safety_guard(tmp_path: Path) -> None:
+    """Verify RobotState schema and monotonic clock compatibility across all 4 SDK bridges."""
+    import importlib.util
+    import time
+    from types import SimpleNamespace
+
+    for sdk in ("generic_onnx", "robotera_sdk", "unitree_sdk2", "ros2_control"):
+        exp = export_sim2real_bundle("g1_walk_v1", target_sdk=sdk, exports_dir=tmp_path)
+        extract_dir = tmp_path / f"bridge_check_{sdk}"
+        with zipfile.ZipFile(exp["path"], "r") as zf:
+            zf.extractall(extract_dir)
+        manifest = json.loads((extract_dir / "deploy_manifest.json").read_text(encoding="utf-8"))
+        spec = importlib.util.spec_from_file_location(
+            f"sim2real_runner_{sdk}",
+            extract_dir / "sim2real_runner.py",
+        )
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+
+        guard = mod.SafetyGuard(manifest)
+        n = int(manifest["contract"]["action_dim"])
+
+        if sdk == "generic_onnx":
+            bridge = mod.GenericOnnxBridge(manifest)
+            bridge.connect()
+            st = bridge.read_state()
+        elif sdk == "robotera_sdk":
+            bridge = mod.RoboteraSDKBridge(manifest)
+            bridge._connected = True
+            pkt = json.dumps(
+                {
+                    "q": [0.0] * n,
+                    "dq": [0.0] * n,
+                    "quat_wxyz": [1.0, 0.0, 0.0, 0.0],
+                    "omega_body": [0.01, -0.02, 0.03],
+                    "timestamp": 1700000000.0,
+                }
+            ).encode("utf-8")
+            bridge._sock = SimpleNamespace(sendall=lambda _b: None, recv=lambda _n: pkt, close=lambda: None)
+            st = bridge.read_state()
+        elif sdk == "unitree_sdk2":
+            bridge = mod.UnitreeSDK2DDSBridge(manifest)
+            st_none = bridge.read_state()
+            cmd_none = guard.filter(manifest["pd_gains"]["default_dof_pos"], st_none, time.monotonic())
+            assert not cmd_none.emergency_damping
+            bridge._latest_msg = SimpleNamespace(
+                motor_state=[SimpleNamespace(q=0.0, dq=0.0) for _ in range(n)],
+                imu_state=SimpleNamespace(quaternion=[1.0, 0.0, 0.0, 0.0], gyroscope=[0.0, 0.0, 0.0]),
+            )
+            st = bridge.read_state()
+        else:
+            bridge = mod.ROS2ControlBridge(manifest)
+            st = bridge.read_state()
+
+        assert st.q.shape == (n,)
+        assert st.dq.shape == (n,)
+        assert st.gyro.shape == (3,)
+        assert st.projected_gravity.shape == (3,)
+        assert abs(float(st.projected_gravity[2]) + 1.0) < 1e-5
+        cmd = guard.filter([0.0] * n, st, time.monotonic())
+        assert not cmd.emergency_damping, f"{sdk} unexpectedly triggered watchdog/emergency: {cmd.reason}"
