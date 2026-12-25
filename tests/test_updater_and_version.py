@@ -622,6 +622,24 @@ def test_should_refresh_macos_app_conditions(tmp_path: Path, monkeypatch: pytest
     need, _ = updater.should_refresh_macos_app(set(), "2.1.0", app_path=app)
     assert need is True
 
+    # TeamIdentifier present but Designated Requirement pinned to bare CDHash -> refresh
+    captured_cmds: list[list[str]] = []
+
+    def _fake_bare_cdhash(cmd: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        captured_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout='designated => cdhash H"0123456789abcdef0123456789abcdef01234567"\n',
+            stderr="Authority=Apple Development: Test\nTeamIdentifier=TEAM123456\n",
+        )
+
+    monkeypatch.setattr(updater.subprocess, "run", _fake_bare_cdhash)
+    need, msg = updater.should_refresh_macos_app(set(), "2.1.0", app_path=app)
+    assert need is True
+    assert "CDHash" in msg
+    assert captured_cmds and "-r-" in captured_cmds[0]
+
 
 def test_relaunch_endpoint_desktop_and_web_modes(
     system_client,
@@ -648,6 +666,9 @@ def test_relaunch_endpoint_desktop_and_web_modes(
     monkeypatch.setattr(updater.threading, "Timer", _FakeTimer)
     monkeypatch.setattr(updater.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(updater, "ROOT_DIR", tmp_path)
+    monkeypatch.delenv("MUJOLAB_LOG_DIR", raising=False)
+    fake_home = tmp_path / "fake_home"
+    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: fake_home))
 
     # 1. Desktop app mode (/Applications/MujoLab.app)
     fake_app = tmp_path / "MujoLab.app"
@@ -668,7 +689,8 @@ def test_relaunch_endpoint_desktop_and_web_modes(
     assert str(fake_app) in cmd
     assert kw["start_new_session"] is True
     assert kw["stdin"] == subprocess.DEVNULL
-    assert (tmp_path / "logs" / "relaunch.log").exists()
+    assert (fake_home / "Library" / "Logs" / "MujoLab" / "relaunch.log").exists()
+    assert not (tmp_path / "logs" / "relaunch.log").exists()
     assert scheduled_timers and scheduled_timers[0] == pytest.approx(0.35)
 
     # 2. User-scoped desktop app fallback (~/Applications/MujoLab.app)
@@ -701,3 +723,17 @@ def test_relaunch_endpoint_desktop_and_web_modes(
     assert len(spawned) == 1
     assert 'exec "$@"' in spawned[0][0][2]
     assert spawned[0][1]["start_new_session"] is True
+
+    # 4. MUJOLAB_LOG_DIR overrides relaunch.log location (avoids ~/Desktop writes)
+    custom_logs = tmp_path / "external_logs"
+    monkeypatch.setenv("MUJOLAB_LOG_DIR", str(custom_logs))
+    res3 = client.post("/api/system/update/relaunch")
+    assert res3.status_code == 200
+    assert (custom_logs / "relaunch.log").exists()
+
+    # 5. Non-macOS without MUJOLAB_LOG_DIR falls back to <root>/logs/relaunch.log
+    monkeypatch.delenv("MUJOLAB_LOG_DIR", raising=False)
+    monkeypatch.setattr("app.desktop_app.sys.platform", "linux")
+    res4 = client.post("/api/system/update/relaunch")
+    assert res4.status_code == 200
+    assert (tmp_path / "logs" / "relaunch.log").exists()

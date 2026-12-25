@@ -347,7 +347,7 @@ def should_refresh_macos_app(
 
     try:
         proc = subprocess.run(
-            ["codesign", "-dv", str(target_app)],
+            ["codesign", "-dv", "-r-", str(target_app)],
             capture_output=True,
             text=True,
             timeout=10.0,
@@ -363,6 +363,8 @@ def should_refresh_macos_app(
         or "TeamIdentifier=" not in info_text
     ):
         return True, "检测到应用包仍为 ad-hoc 签名（缺少 TeamIdentifier），正在原地重签"
+    if 'cdhash H"' in info_text:
+        return True, "检测到应用包 Designated Requirement 仍绑定裸 CDHash，正在原地重签以持久化 TCC 权限"
 
     return False, "启动器与签名已处于最新状态，无需重写应用包"
 
@@ -378,7 +380,9 @@ def trigger_relaunch(
     bundle = resolve_installed_macos_app(app_path) if platform.system() == "Darwin" else None
     current_pid = os.getpid()
 
-    logs_dir = root / "logs"
+    from app.desktop_app import default_log_dir
+
+    logs_dir = default_log_dir(root_dir=root)
     logs_dir.mkdir(parents=True, exist_ok=True)
     relaunch_log = logs_dir / "relaunch.log"
 

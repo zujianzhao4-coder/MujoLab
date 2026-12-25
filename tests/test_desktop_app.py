@@ -187,3 +187,18 @@ def test_pid_alive_for_current_process() -> None:
     assert desktop_app._pid_alive(os.getpid()) is True
     assert desktop_app._pid_alive(-1) is False
     assert desktop_app._pid_alive(0) is False
+
+
+def test_default_log_dir_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    override = tmp_path / "custom-logs"
+    monkeypatch.setenv("MUJOLAB_LOG_DIR", str(override))
+    assert desktop_app.default_log_dir() == override
+
+    monkeypatch.delenv("MUJOLAB_LOG_DIR", raising=False)
+    monkeypatch.setattr(desktop_app.sys, "platform", "darwin")
+    assert desktop_app.default_log_dir() == Path.home() / "Library" / "Logs" / "MujoLab"
+
+    monkeypatch.setattr(desktop_app.sys, "platform", "linux")
+    assert desktop_app.default_log_dir() == desktop_app.ROOT_DIR / "logs"
+    custom_root = tmp_path / "alt-root"
+    assert desktop_app.default_log_dir(root_dir=custom_root) == custom_root / "logs"
