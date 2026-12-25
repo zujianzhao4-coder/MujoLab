@@ -1,0 +1,93 @@
+{
+  "ok": true,
+  "policy_id": "go2_trot_v1",
+  "model_id": "unitree_go2",
+  "tested_at": 1798187748.23454,
+  "passed_count": 5,
+  "total_count": 5,
+  "verdict": "READY",
+  "scenarios": [
+    {
+      "id": "nominal",
+      "label": "Nominal (1G, mu=0.90)",
+      "passed": true,
+      "fell": false,
+      "survived_s": 4.0,
+      "target_s": 4.0,
+      "max_tilt_deg": 9.36,
+      "torque_rms_nm": 6.87,
+      "peak_torque_nm": 20.57,
+      "torque_sat_pct": 0.0,
+      "mean_slip_mm_s": 210.3,
+      "v_fwd_mean": 0.6283,
+      "note": "Pass"
+    },
+    {
+      "id": "lateral_push",
+      "label": "Lateral Push (60N, 90deg)",
+      "passed": true,
+      "fell": false,
+      "survived_s": 4.0,
+      "target_s": 4.0,
+      "max_tilt_deg": 13.82,
+      "torque_rms_nm": 7.01,
+      "peak_torque_nm": 28.51,
+      "torque_sat_pct": 0.0,
+      "mean_slip_mm_s": 215.2,
+      "v_fwd_mean": 0.6057,
+      "note": "Pass"
+    },
+    {
+      "id": "low_friction",
+      "label": "Low Friction (mu=0.25)",
+      "passed": true,
+      "fell": false,
+      "survived_s": 4.0,
+      "target_s": 4.0,
+      "max_tilt_deg": 8.28,
+      "torque_rms_nm": 6.88,
+      "peak_torque_nm": 20.98,
+      "torque_sat_pct": 0.0,
+      "mean_slip_mm_s": 223.7,
+      "v_fwd_mean": 0.6287,
+      "note": "Pass"
+    },
+    {
+      "id": "payload_3kg",
+      "label": "Torso/Base Payload (+3 kg)",
+      "passed": true,
+      "fell": false,
+      "survived_s": 4.0,
+      "target_s": 4.0,
+      "max_tilt_deg": 10.17,
+      "torque_rms_nm": 7.59,
+      "peak_torque_nm": 21.76,
+      "torque_sat_pct": 0.0,
+      "mean_slip_mm_s": 196.3,
+      "v_fwd_mean": 0.6287,
+      "note": "Pass"
+    },
+    {
+      "id": "latency_20ms",
+      "label": "Latency (+20ms) + Obs Noise",
+      "passed": true,
+      "fell": false,
+      "survived_s": 4.0,
+      "target_s": 4.0,
+      "max_tilt_deg": 9.25,
+      "torque_rms_nm": 7.1,
+      "peak_torque_nm": 28.26,
+      "torque_sat_pct": 0.0,
+      "mean_slip_mm_s": 231.3,
+      "v_fwd_mean": 0.6436,
+      "note": "Pass"
+    }
+  ],
+  "bottlenecks": [
+    "Nominal (1G, mu=0.90): elevated foot slip (210.3 mm/s)",
+    "Lateral Push (60N, 90deg): elevated foot slip (215.2 mm/s)",
+    "Low Friction (mu=0.25): elevated foot slip (223.7 mm/s)",
+    "Torso/Base Payload (+3 kg): elevated foot slip (196.3 mm/s)",
+    "Latency (+20ms) + Obs Noise: elevated foot slip (231.3 mm/s)"
+  ]
+}
