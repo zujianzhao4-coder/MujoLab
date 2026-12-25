@@ -46,7 +46,7 @@ WINDOW_MIN_SIZE = (1024, 700)
 WINDOW_BACKGROUND = "#F6F8FB"
 PREFERRED_PORT = 8765
 HEALTH_TIMEOUT = 45.0
-def default_log_dir() -> Path:
+def default_log_dir(root_dir: Path | None = None) -> Path:
     """Resolve runtime log/PID directory without writing inside ``~/Desktop``.
 
     Priority: ``MUJOLAB_LOG_DIR`` env override -> ``~/Library/Logs/MujoLab`` on
@@ -57,7 +57,7 @@ def default_log_dir() -> Path:
         return Path(override).expanduser()
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Logs" / "MujoLab"
-    return ROOT_DIR / "logs"
+    return (Path(root_dir).resolve() if root_dir is not None else ROOT_DIR) / "logs"
 
 
 LOG_DIR = default_log_dir()

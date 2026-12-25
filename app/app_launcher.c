@@ -283,6 +283,50 @@ static pid_t read_pid_at(const char *path) {
     return (pid_t)value;
 }
 
+static int path_is_within(const char *target, const char *base) {
+    size_t base_len = strlen(base);
+    while (base_len > 1 && base[base_len - 1] == '/') {
+        base_len--;
+    }
+    if (strncmp(target, base, base_len) != 0) {
+        return 0;
+    }
+    return target[base_len] == '\0' || target[base_len] == '/';
+}
+
+static int is_under_desktop(const char *path) {
+    if (path == NULL || path[0] == '\0') {
+        return 0;
+    }
+    const char *home = getenv("HOME");
+    if (home == NULL || home[0] == '\0') {
+        return 0;
+    }
+    char raw_desktop[PATH_MAX];
+    int n = snprintf(raw_desktop, sizeof(raw_desktop), "%s/Desktop", home);
+    if (n <= 0 || (size_t)n >= sizeof(raw_desktop)) {
+        return 0;
+    }
+    if (path_is_within(path, raw_desktop)) {
+        return 1;
+    }
+    char resolved_home[PATH_MAX];
+    char resolved_desktop[PATH_MAX];
+    char resolved_path[PATH_MAX];
+    const char *target = realpath(path, resolved_path) ? resolved_path : path;
+    if (realpath(raw_desktop, resolved_desktop)) {
+        if (path_is_within(target, resolved_desktop)) {
+            return 1;
+        }
+    } else if (realpath(home, resolved_home)) {
+        int m = snprintf(resolved_desktop, sizeof(resolved_desktop), "%s/Desktop", resolved_home);
+        if (m > 0 && (size_t)m < sizeof(resolved_desktop) && path_is_within(target, resolved_desktop)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static pid_t read_pid_file(const char *logdir, const char *root) {
     char path[PATH_MAX];
     snprintf(path, sizeof(path), "%s/desktop_app.pid", logdir);
@@ -290,8 +334,9 @@ static pid_t read_pid_file(const char *logdir, const char *root) {
     if (pid > 0) {
         return pid;
     }
-    /* Read-only fallback for pre-migration instances that wrote <root>/logs/desktop_app.pid. */
-    if (root != NULL && root[0] != '\0') {
+    /* Read-only fallback for pre-migration instances that wrote <root>/logs/desktop_app.pid.
+     * Skip when <root> lives under ~/Desktop so the launcher never touches Desktop/logs/. */
+    if (root != NULL && root[0] != '\0' && !is_under_desktop(root)) {
         char legacy_path[PATH_MAX];
         snprintf(legacy_path, sizeof(legacy_path), "%s/logs/desktop_app.pid", root);
         if (strcmp(legacy_path, path) != 0) {

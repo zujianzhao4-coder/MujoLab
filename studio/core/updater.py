@@ -380,8 +380,9 @@ def trigger_relaunch(
     bundle = resolve_installed_macos_app(app_path) if platform.system() == "Darwin" else None
     current_pid = os.getpid()
 
-    env_log_dir = (os.environ.get("MUJOLAB_LOG_DIR") or "").strip()
-    logs_dir = Path(env_log_dir).expanduser() if env_log_dir else (root / "logs")
+    from app.desktop_app import default_log_dir
+
+    logs_dir = default_log_dir(root_dir=root)
     logs_dir.mkdir(parents=True, exist_ok=True)
     relaunch_log = logs_dir / "relaunch.log"
 

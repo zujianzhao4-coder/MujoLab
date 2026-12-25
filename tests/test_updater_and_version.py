@@ -666,6 +666,9 @@ def test_relaunch_endpoint_desktop_and_web_modes(
     monkeypatch.setattr(updater.threading, "Timer", _FakeTimer)
     monkeypatch.setattr(updater.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(updater, "ROOT_DIR", tmp_path)
+    monkeypatch.delenv("MUJOLAB_LOG_DIR", raising=False)
+    fake_home = tmp_path / "fake_home"
+    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: fake_home))
 
     # 1. Desktop app mode (/Applications/MujoLab.app)
     fake_app = tmp_path / "MujoLab.app"
@@ -686,7 +689,8 @@ def test_relaunch_endpoint_desktop_and_web_modes(
     assert str(fake_app) in cmd
     assert kw["start_new_session"] is True
     assert kw["stdin"] == subprocess.DEVNULL
-    assert (tmp_path / "logs" / "relaunch.log").exists()
+    assert (fake_home / "Library" / "Logs" / "MujoLab" / "relaunch.log").exists()
+    assert not (tmp_path / "logs" / "relaunch.log").exists()
     assert scheduled_timers and scheduled_timers[0] == pytest.approx(0.35)
 
     # 2. User-scoped desktop app fallback (~/Applications/MujoLab.app)
@@ -726,3 +730,10 @@ def test_relaunch_endpoint_desktop_and_web_modes(
     res3 = client.post("/api/system/update/relaunch")
     assert res3.status_code == 200
     assert (custom_logs / "relaunch.log").exists()
+
+    # 5. Non-macOS without MUJOLAB_LOG_DIR falls back to <root>/logs/relaunch.log
+    monkeypatch.delenv("MUJOLAB_LOG_DIR", raising=False)
+    monkeypatch.setattr("app.desktop_app.sys.platform", "linux")
+    res4 = client.post("/api/system/update/relaunch")
+    assert res4.status_code == 200
+    assert (tmp_path / "logs" / "relaunch.log").exists()

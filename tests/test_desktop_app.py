@@ -200,3 +200,5 @@ def test_default_log_dir_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(desktop_app.sys, "platform", "linux")
     assert desktop_app.default_log_dir() == desktop_app.ROOT_DIR / "logs"
+    custom_root = tmp_path / "alt-root"
+    assert desktop_app.default_log_dir(root_dir=custom_root) == custom_root / "logs"
