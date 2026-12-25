@@ -5,7 +5,9 @@
  * app icon and name, no Terminal window appears, and the app keeps a single
  * Dock entry. It resolves the project directory at run time, redirects output
  * to $HOME/Library/Logs/MujoLab/desktop_app.log (or MUJOLAB_LOG_DIR, avoiding
- * runtime writes under ~/Desktop) and exec's the project interpreter:
+ * runtime writes under ~/Desktop) and launches the project interpreter via
+ * posix_spawn while staying alive in waitpid so macOS tccd preserves this
+ * signed Mach-O bundle as the responsible process for ~/Desktop access:
  *
  *     <project>/.venv/bin/python -m app.desktop_app
  *
@@ -18,7 +20,7 @@
  * On failure every attempt is written to the log and the app exits non-zero
  * instead of failing silently.
  *
- * Before exec'ing it stops whatever the previous launch left behind: the PID in
+ * Before spawning it stops whatever the previous launch left behind: the PID in
  * <log_dir>/desktop_app.pid (plus legacy <project>/logs/desktop_app.pid) gets
  * SIGTERM (then SIGKILL after 1.5 s), so a rebuilt bundle always takes port 8765
  * and shows the new frontend.
@@ -30,12 +32,18 @@
 #include <limits.h>
 #include <mach-o/dyld.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char **environ;
+
+static volatile sig_atomic_t g_child_pid = 0;
 
 #define APP_NAME "MujoLab"
 #define DEFAULT_SUBDIR_PRIMARY "MujoLab"
@@ -364,6 +372,93 @@ static void terminate_stale_instance(const char *logdir, const char *root, int f
     }
 }
 
+static void forward_signal_handler(int sig) {
+    pid_t child = (pid_t)g_child_pid;
+    if (child > 0) {
+        (void)kill(child, sig);
+    }
+}
+
+static void install_signal_forwarders(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = forward_signal_handler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    (void)sigaction(SIGTERM, &sa, NULL);
+    (void)sigaction(SIGINT, &sa, NULL);
+    (void)sigaction(SIGHUP, &sa, NULL);
+}
+
+/*
+ * Spawn the child interpreter with posix_spawn while keeping this signed
+ * Mach-O parent alive in waitpid so macOS tccd keeps the bundle's TeamID as
+ * the responsible_pid anchor even when Python itself is ad-hoc/conda-signed.
+ */
+static int spawn_and_supervise(const char *exe, char *const argv[], int fd) {
+    sigset_t block_set, old_set;
+    sigemptyset(&block_set);
+    sigaddset(&block_set, SIGTERM);
+    sigaddset(&block_set, SIGINT);
+    sigaddset(&block_set, SIGHUP);
+    int mask_ok = (sigprocmask(SIG_BLOCK, &block_set, &old_set) == 0);
+
+    posix_spawnattr_t attr;
+    int attr_init_rc = posix_spawnattr_init(&attr);
+    if (attr_init_rc == 0 && mask_ok) {
+        (void)posix_spawnattr_setsigmask(&attr, &old_set);
+        (void)posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK);
+    }
+
+    pid_t child = -1;
+    int rc = posix_spawn(
+        &child,
+        exe,
+        NULL,
+        (attr_init_rc == 0) ? &attr : NULL,
+        argv,
+        environ
+    );
+    if (attr_init_rc == 0) {
+        (void)posix_spawnattr_destroy(&attr);
+    }
+    if (rc != 0) {
+        if (mask_ok) {
+            (void)sigprocmask(SIG_SETMASK, &old_set, NULL);
+        }
+        note(fd, "[launcher] posix_spawn 失败: %s (%s)\n", strerror(rc), exe);
+        return 5;
+    }
+
+    g_child_pid = (sig_atomic_t)child;
+    if (mask_ok) {
+        (void)sigprocmask(SIG_SETMASK, &old_set, NULL);
+    }
+
+    int status = 0;
+    for (;;) {
+        pid_t waited = waitpid(child, &status, 0);
+        if (waited == child) {
+            break;
+        }
+        if (waited < 0 && errno == EINTR) {
+            continue;
+        }
+        note(fd, "[launcher] waitpid 失败: %s\n", strerror(errno), "");
+        g_child_pid = 0;
+        return 6;
+    }
+
+    g_child_pid = 0;
+    if (WIFEXITED(status)) {
+        return WEXITSTATUS(status);
+    }
+    if (WIFSIGNALED(status)) {
+        return 128 + WTERMSIG(status);
+    }
+    return 1;
+}
+
 int main(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
@@ -428,8 +523,8 @@ int main(int argc, char *argv[]) {
                 NULL,
             };
             note(fd, "[launcher] starting bootstrap wizard: %s %s\n", sys_py, bootstrap);
-            execv(sys_py, setup_argv);
-            note(fd, "[launcher] bootstrap execv 失败: %s\n", strerror(errno), "");
+            install_signal_forwarders();
+            return spawn_and_supervise(sys_py, setup_argv, fd);
         }
         return 3;
     }
@@ -480,10 +575,9 @@ int main(int argc, char *argv[]) {
     }
 
     char *const child_argv[] = {python, "-m", "app.desktop_app", NULL};
-    /* Written before exec so a hang inside the interpreter still leaves a
+    /* Written before spawn so a hang inside the interpreter still leaves a
      * trace: the last line in the log is the intent, not a missing start. */
     note(fd, "[launcher] starting %s -m app.desktop_app (log dir: %s)\n", python, logdir);
-    execv(python, child_argv);
-    note(fd, "[launcher] execv 失败: %s (%s)\n", strerror(errno), python);
-    return 5;
+    install_signal_forwarders();
+    return spawn_and_supervise(python, child_argv, fd);
 }
