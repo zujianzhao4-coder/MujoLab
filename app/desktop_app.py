@@ -46,11 +46,26 @@ WINDOW_MIN_SIZE = (1024, 700)
 WINDOW_BACKGROUND = "#F6F8FB"
 PREFERRED_PORT = 8765
 HEALTH_TIMEOUT = 45.0
-LOG_DIR = ROOT_DIR / "logs"
+def default_log_dir() -> Path:
+    """Resolve runtime log/PID directory without writing inside ``~/Desktop``.
+
+    Priority: ``MUJOLAB_LOG_DIR`` env override -> ``~/Library/Logs/MujoLab`` on
+    macOS -> ``<project>/logs`` elsewhere.
+    """
+    override = (os.environ.get("MUJOLAB_LOG_DIR") or "").strip()
+    if override:
+        return Path(override).expanduser()
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Logs" / "MujoLab"
+    return ROOT_DIR / "logs"
+
+
+LOG_DIR = default_log_dir()
 LOG_FILE = LOG_DIR / "desktop_app.log"
 #: Written by every start so the next launch (or ``app_launcher.c``) can find
 #: and stop the previous copy instead of silently reusing its old frontend.
 PID_FILE = LOG_DIR / "desktop_app.pid"
+LEGACY_PID_FILE = ROOT_DIR / "logs" / "desktop_app.pid"
 #: How long a stale copy gets to honour SIGTERM before SIGKILL.
 STALE_TERM_TIMEOUT = 3.0
 
@@ -79,7 +94,7 @@ LOG = logging.getLogger("mujolab.desktop")
 
 
 def _configure_logging() -> None:
-    """Append to ``logs/desktop_app.log`` with size-based rotation.
+    """Append to ``desktop_app.log`` under :data:`LOG_DIR` with size rotation.
 
     A bundled app has no attached terminal, so the file is the only place a
     user can see why a start-up failed.
@@ -346,6 +361,10 @@ def terminate_stale_instances(port: int = PREFERRED_PORT, pid_file: Path | None 
     recorded = read_pid_file(target)
     if recorded is not None:
         _consider(recorded)
+    if pid_file is None and LEGACY_PID_FILE != target:
+        legacy_recorded = read_pid_file(LEGACY_PID_FILE)
+        if legacy_recorded is not None:
+            _consider(legacy_recorded)
     for pid in pids_listening_on(port):
         _consider(pid)
     for pid in project_desktop_pids():
@@ -559,7 +578,11 @@ def main(argv: list[str] | None = None) -> int:
 
     # A bundled app inherits a minimal PATH and a dict-less locale; give child
     # viewers a usable environment regardless of how the app was launched.
-    os.environ.setdefault("MPLCONFIGDIR", str(Path("/tmp") / "mujolab-matplotlib"))
+    if sys.platform == "darwin":
+        default_mpl_dir = Path.home() / "Library" / "Caches" / "MujoLab" / "matplotlib"
+    else:
+        default_mpl_dir = Path("/tmp") / "mujolab-matplotlib"
+    os.environ.setdefault("MPLCONFIGDIR", str(default_mpl_dir))
     os.environ.setdefault("PYTHONUNBUFFERED", "1")
     path_entries = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
     current = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]

@@ -37,7 +37,8 @@ This document defines the directory ownership lifecycle, version release workflo
 
 ## 3. macOS Single-Canonical-App & Launcher Persistence
 
-- **Single installed bundle**: `scripts/build_app.py --install` compiles, ad-hoc signs, verifies (`codesign --verify --deep --strict`), and replaces `/Applications/MujoLab.app` in-place (falling back to `~/Applications/MujoLab.app` only if `/Applications` is not writable).
+- **Single installed bundle**: `scripts/build_app.py --install` compiles `app/app_launcher.c` into a universal Mach-O binary, dynamically discovers a stable Keychain signing identity (`Developer ID Application` > `Apple Development` > other valid cert > ad-hoc `-` fallback), anchors a TeamID-based Designated Requirement (no bare `cdhash`), verifies (`codesign --verify --deep --strict`), and syncs `Contents/` inside `/Applications/MujoLab.app` in-place (preserving the `.app` root inode and macOS TCC grants; falls back to `~/Applications/MujoLab.app` only if `/Applications` is not writable).
+- **Runtime log & PID location**: On macOS, the native launcher and `app/desktop_app.py` write `desktop_app.log` and `desktop_app.pid` under `~/Library/Logs/MujoLab` (overridable via `MUJOLAB_LOG_DIR`) instead of writing runtime logs/PIDs into the repository folder (which may live under `~/Desktop`).
 - **Project-root pointer**: `--install` writes the absolute repository path to `~/.config/mujolab/project_root` (mode `0644`), so `/Applications/MujoLab.app` always launches this checkout without keeping a duplicate `.app` inside the repository folder.
 - **LaunchServices & Spotlight hygiene**: `--install` enables `--clean-legacy` by default, unregistering (`lsregister -u`) and deleting legacy/duplicate bundles (such as `Robotera 仿真实验室.app` or stale `MujoLab.app` copies inside the repo), then registering only the installed `/Applications/MujoLab.app` via `lsregister -f`.
 - **Native launcher lookup order** (`app/app_launcher.c`):

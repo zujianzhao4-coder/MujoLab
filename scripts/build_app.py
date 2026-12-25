@@ -88,6 +88,8 @@ INFO_PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 \t<true/>
 \t<key>NSCameraUsageDescription</key>
 \t<string>MujoLab 需要访问摄像头以实现实时手部追踪与灵巧手控制。</string>
+\t<key>NSDesktopFolderUsageDescription</key>
+\t<string>MujoLab 需要读取桌面目录中的项目代码与仿真模型文件（若项目位于 ~/Desktop 下）。</string>
 </dict>
 </plist>
 """

@@ -4,7 +4,8 @@
  * A normal Mach-O bundle executable (not a shell script), so Finder shows the
  * app icon and name, no Terminal window appears, and the app keeps a single
  * Dock entry. It resolves the project directory at run time, redirects output
- * to <project>/logs/desktop_app.log and exec's the project interpreter:
+ * to $HOME/Library/Logs/MujoLab/desktop_app.log (or MUJOLAB_LOG_DIR, avoiding
+ * runtime writes under ~/Desktop) and exec's the project interpreter:
  *
  *     <project>/.venv/bin/python -m app.desktop_app
  *
@@ -18,8 +19,9 @@
  * instead of failing silently.
  *
  * Before exec'ing it stops whatever the previous launch left behind: the PID in
- * <project>/logs/desktop_app.pid gets SIGTERM (then SIGKILL after 1.5 s), so a
- * rebuilt bundle always takes port 8765 and shows the new frontend.
+ * <log_dir>/desktop_app.pid (plus legacy <project>/logs/desktop_app.pid) gets
+ * SIGTERM (then SIGKILL after 1.5 s), so a rebuilt bundle always takes port 8765
+ * and shows the new frontend.
  */
 
 #include <ctype.h>
@@ -186,14 +188,58 @@ static int find_project_root(char *out, size_t out_size) {
     return 0;
 }
 
-static int open_log(const char *root) {
-    char logdir[PATH_MAX];
+static int ensure_dir_recursive(const char *path) {
+    char tmp[PATH_MAX];
+    int n = snprintf(tmp, sizeof(tmp), "%s", path);
+    if (n <= 0 || (size_t)n >= sizeof(tmp)) {
+        return -1;
+    }
+    while (n > 1 && tmp[n - 1] == '/') {
+        tmp[--n] = '\0';
+    }
+    for (char *p = tmp + 1; *p != '\0'; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(tmp, 0755) != 0 && errno != EEXIST) {
+                return -1;
+            }
+            *p = '/';
+        }
+    }
+    if (mkdir(tmp, 0755) != 0 && errno != EEXIST) {
+        return -1;
+    }
+    return 0;
+}
+
+static void resolve_log_dir(const char *root, char *out, size_t out_size) {
+    const char *env_log = getenv("MUJOLAB_LOG_DIR");
+    if (env_log != NULL && env_log[0] != '\0') {
+        snprintf(out, out_size, "%s", env_log);
+        return;
+    }
+    const char *home = getenv("HOME");
+    if (home != NULL && home[0] != '\0') {
+        int n = snprintf(out, out_size, "%s/Library/Logs/MujoLab", home);
+        if (n > 0 && (size_t)n < out_size && ensure_dir_recursive(out) == 0) {
+            return;
+        }
+    }
+    if (root != NULL && root[0] != '\0') {
+        snprintf(out, out_size, "%s/logs", root);
+    } else {
+        snprintf(out, out_size, "/tmp/mujolab-logs");
+    }
+}
+
+static int open_log_in_dir(const char *logdir) {
     char logpath[PATH_MAX];
-    snprintf(logdir, sizeof(logdir), "%s/logs", root);
-    mkdir(logdir, 0755);
-    snprintf(logpath, sizeof(logpath), "%s/logs/desktop_app.log", root);
-    int fd = open(logpath, O_WRONLY | O_CREAT | O_APPEND, 0644);
-    return fd;
+    ensure_dir_recursive(logdir);
+    int n = snprintf(logpath, sizeof(logpath), "%s/desktop_app.log", logdir);
+    if (n <= 0 || (size_t)n >= sizeof(logpath)) {
+        return -1;
+    }
+    return open(logpath, O_WRONLY | O_CREAT | O_APPEND, 0644);
 }
 
 static void note(int fd, const char *fmt, const char *a, const char *b) {
@@ -213,9 +259,7 @@ static void note_raw(int fd, const char *text) {
 }
 
 /*: PID recorded by the previous start, or -1 when the file is absent/garbage. */
-static pid_t read_pid_file(const char *root) {
-    char path[PATH_MAX];
-    snprintf(path, sizeof(path), "%s/logs/desktop_app.pid", root);
+static pid_t read_pid_at(const char *path) {
     FILE *fp = fopen(path, "r");
     if (fp == NULL) {
         return -1;
@@ -229,6 +273,24 @@ static pid_t read_pid_file(const char *root) {
         return -1;
     }
     return (pid_t)value;
+}
+
+static pid_t read_pid_file(const char *logdir, const char *root) {
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s/desktop_app.pid", logdir);
+    pid_t pid = read_pid_at(path);
+    if (pid > 0) {
+        return pid;
+    }
+    /* Read-only fallback for pre-migration instances that wrote <root>/logs/desktop_app.pid. */
+    if (root != NULL && root[0] != '\0') {
+        char legacy_path[PATH_MAX];
+        snprintf(legacy_path, sizeof(legacy_path), "%s/logs/desktop_app.pid", root);
+        if (strcmp(legacy_path, path) != 0) {
+            return read_pid_at(legacy_path);
+        }
+    }
+    return -1;
 }
 
 static int pid_is_alive(pid_t pid) {
@@ -257,11 +319,11 @@ static int wait_for_exit(pid_t pid, int timeout_ms) {
  * A previous launch keeps 127.0.0.1:8765 *and* its WKWebView window, so without
  * this the newly built .app would never be the window the user sees (that is
  * exactly how a 14:12 process kept serving the pre-互动仿真台 UI at 15:53).
- * The interpreter writes logs/desktop_app.pid on every start, so the launcher
- * stops it here before exec'ing the new one.
+ * The interpreter writes <log_dir>/desktop_app.pid on every start, so the
+ * launcher stops it here before exec'ing the new one.
  */
-static void terminate_stale_instance(const char *root, int fd) {
-    pid_t pid = read_pid_file(root);
+static void terminate_stale_instance(const char *logdir, const char *root, int fd) {
+    pid_t pid = read_pid_file(logdir, root);
     char msg[PATH_MAX];
 
     if (pid <= 0) {
@@ -306,16 +368,12 @@ int main(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
     char root[PATH_MAX];
+    char logdir[PATH_MAX];
     int fd = -1;
 
-    if (!find_project_root(root, sizeof(root))) {
-        /* Nowhere to log into: report on stderr, which `open` discards. */
-        fprintf(stderr, APP_NAME ": 未找到项目目录 run_sim.py\n");
-        return 2;
-    }
-
-    fd = open_log(root);
-    note(fd, "[launcher] project root = %s\n", root, "");
+    /* Open launcher log under ~/Library/Logs/MujoLab before touching ~/Desktop. */
+    resolve_log_dir(NULL, logdir, sizeof(logdir));
+    fd = open_log_in_dir(logdir);
     if (fd >= 0) {
         dup2(fd, STDOUT_FILENO);
         dup2(fd, STDERR_FILENO);
@@ -323,9 +381,17 @@ int main(int argc, char *argv[]) {
         fd = STDOUT_FILENO;
     }
 
+    if (!find_project_root(root, sizeof(root))) {
+        note_raw(fd, "[launcher] " APP_NAME ": 未找到项目目录 run_sim.py\n");
+        return 2;
+    }
+
+    note(fd, "[launcher] project root = %s\n", root, "");
+    note(fd, "[launcher] log dir = %s\n", logdir, "");
+
     /* Stop the previous copy before starting this one: it holds port 8765 and
      * its own window, so leaving it alive hides the freshly built frontend. */
-    terminate_stale_instance(root, fd);
+    terminate_stale_instance(logdir, root, fd);
 
     if (chdir(root) != 0) {
         note(fd, "[launcher] 无法进入项目目录 %s: %s\n", root, strerror(errno));
@@ -396,7 +462,18 @@ int main(int argc, char *argv[]) {
         free(new_path);
     }
     setenv("PYTHONUNBUFFERED", "1", 1);
-    setenv("MPLCONFIGDIR", "/tmp/mujolab-matplotlib", 1);
+    setenv("MUJOLAB_LOG_DIR", logdir, 1);
+    if (home != NULL && home[0] != '\0') {
+        char mpl_dir[PATH_MAX];
+        int mn = snprintf(mpl_dir, sizeof(mpl_dir), "%s/Library/Caches/MujoLab/matplotlib", home);
+        if (mn > 0 && (size_t)mn < sizeof(mpl_dir) && ensure_dir_recursive(mpl_dir) == 0) {
+            setenv("MPLCONFIGDIR", mpl_dir, 1);
+        } else {
+            setenv("MPLCONFIGDIR", "/tmp/mujolab-matplotlib", 1);
+        }
+    } else {
+        setenv("MPLCONFIGDIR", "/tmp/mujolab-matplotlib", 1);
+    }
     setenv("MUJOLAB_PROJECT_ROOT", root, 1);
     if (getenv("PYTHONHOME") != NULL) {
         unsetenv("PYTHONHOME"); /* a foreign PYTHONHOME breaks the venv interpreter */
@@ -405,8 +482,7 @@ int main(int argc, char *argv[]) {
     char *const child_argv[] = {python, "-m", "app.desktop_app", NULL};
     /* Written before exec so a hang inside the interpreter still leaves a
      * trace: the last line in the log is the intent, not a missing start. */
-    note(fd, "[launcher] starting %s -m app.desktop_app (log ends here if the "
-             "interpreter never reaches its own logs/desktop_app.log line)\n", python, "");
+    note(fd, "[launcher] starting %s -m app.desktop_app (log dir: %s)\n", python, logdir);
     execv(python, child_argv);
     note(fd, "[launcher] execv 失败: %s (%s)\n", strerror(errno), python);
     return 5;
