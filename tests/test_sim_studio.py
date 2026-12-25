@@ -8,6 +8,7 @@ the Chinese command engine must drive the studio end to end without any API key.
 from __future__ import annotations
 
 import math
+import socket
 import time
 from pathlib import Path
 
@@ -401,6 +402,11 @@ def test_nl_llm_keyframes_plan_interpolates_joints(studio: SimStudio, tmp_path: 
     """Mock LLM keyframes plan must drive studio.action.kind == 'keyframes' and move joints."""
     monkeypatch.setattr(nl_controller, "CONFIG_DIR", tmp_path / "cfg")
     monkeypatch.setattr(nl_controller, "CONFIG_FILE", tmp_path / "cfg" / "llm_config.json")
+    monkeypatch.setattr(
+        nl_controller.socket,
+        "getaddrinfo",
+        lambda *_a, **_kw: [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 443))],
+    )
     nl = _nl(studio)
     nl.save_config({"provider": "deepseek", "api_key": FAKE_KEY, "use_llm": True})
 

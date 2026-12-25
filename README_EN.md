@@ -4,7 +4,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1456D9?style=flat-square" alt="License MIT" /></a>
   <img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square" alt="Python 3.12+" />
   <img src="https://img.shields.io/badge/MuJoCo-4.x-0E8A5F?style=flat-square" alt="MuJoCo 4.x" />
-  <img src="https://img.shields.io/badge/Tests-400%2B%20passing-0E8A5F?style=flat-square" alt="Tests 400+ passing" />
+  <img src="https://img.shields.io/badge/Tests-405%20passing-0E8A5F?style=flat-square" alt="Tests 405 passing" />
   <a href="docs/paper/mujolab_bench_paper.pdf"><img src="https://img.shields.io/badge/Paper-PDF-14181F?style=flat-square" alt="Benchmark Paper PDF" /></a>
 </p>
 

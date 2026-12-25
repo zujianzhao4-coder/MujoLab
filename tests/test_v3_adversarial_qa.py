@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import socket
 import stat
 from pathlib import Path
 from typing import Any
@@ -97,6 +98,11 @@ def _seed_motion(motions_dir: Path, model_id: str = "robotera_l7", name: str = "
 # ---------------------------------------------------------------------------
 def test_deepseek_key_0600_and_zero_plaintext_leakage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     app, _st, cfg_file = _make_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        nl_controller.socket,
+        "getaddrinfo",
+        lambda *_a, **_kw: [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 443))],
+    )
     secret = "sk-adversarial-99887766554433221100aabbcc"
 
     with TestClient(app) as client:
