@@ -1,0 +1,25 @@
+services:
+  mujolab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mujolab:latest
+    container_name: mujolab-studio
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      - MUJOCO_GL=osmesa
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./models:/app/models
+      - ./policies:/app/policies
+      - ./exports:/app/exports
+    restart: unless-stopped
+    # Optional NVIDIA GPU passthrough (change MUJOCO_GL above to egl):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]

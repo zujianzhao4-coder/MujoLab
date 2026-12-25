@@ -1,0 +1,54 @@
+{
+  "policy_id": "l7_baseline_pd",
+  "model_id": "robotera_l7",
+  "cmd_vel": {
+    "vx": 0.0,
+    "vy": 0.0,
+    "yaw_rate": 0.0
+  },
+  "unperturbed": {
+    "survived_sec": 1.66,
+    "target_sec": 5.0,
+    "survived_full": false,
+    "fell": true,
+    "mean_tilt_deg": 19.53,
+    "max_tilt_deg": 70.61,
+    "mean_base_z": 0.8109,
+    "mean_vel_err_mps": 0.5283,
+    "mean_torque_rms_nm": 26.2
+  },
+  "max_survived_push_n": 0.0,
+  "push_sweep": [
+    {
+      "force_n": 20.0,
+      "forward_ok": false,
+      "lateral_ok": false,
+      "both_ok": false
+    },
+    {
+      "force_n": 40.0,
+      "forward_ok": false,
+      "lateral_ok": false,
+      "both_ok": false
+    },
+    {
+      "force_n": 60.0,
+      "forward_ok": false,
+      "lateral_ok": false,
+      "both_ok": false
+    },
+    {
+      "force_n": 80.0,
+      "forward_ok": false,
+      "lateral_ok": false,
+      "both_ok": false
+    },
+    {
+      "force_n": 100.0,
+      "forward_ok": false,
+      "lateral_ok": false,
+      "both_ok": false
+    }
+  ],
+  "mp4": null
+}

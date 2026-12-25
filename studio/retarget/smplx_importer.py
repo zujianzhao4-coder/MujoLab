@@ -472,10 +472,17 @@ def _sample_trajectory_from_qpos(
     for k in range(n_steps):
         qpos[k] = clip_qpos_to_limits(model, qpos[k])
 
-    qvel = np.gradient(qpos, timestep, axis=0) if n_steps > 1 else np.zeros_like(qpos)
-    if layout.free_qpos_adr is not None:
-        adr = layout.free_qpos_adr
-        qvel[:, adr + 3 : adr + 7] = 0.0
+    qvel = np.zeros((n_steps, model.nv), dtype=np.float64)
+    if n_steps > 1:
+        dq_dt = np.gradient(qpos, timestep, axis=0)
+        for j in range(model.njnt):
+            jt = int(model.jnt_type[j])
+            qadr = int(model.jnt_qposadr[j])
+            dadr = int(model.jnt_dofadr[j])
+            if jt == int(mujoco.mjtJoint.mjJNT_FREE):
+                qvel[:, dadr : dadr + 3] = dq_dt[:, qadr : qadr + 3]
+            elif jt in (int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE)):
+                qvel[:, dadr] = dq_dt[:, qadr]
 
     ctrl = np.zeros((n_steps, model.nu), dtype=np.float64)
     for name, act in layout.actuator_joint.items():

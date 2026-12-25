@@ -8,6 +8,8 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, WebSocket, WebSocketDisconnect
 
+from studio.core.config import finite_float
+
 from .state import AppState
 
 
@@ -44,20 +46,23 @@ def build_router(st: AppState) -> APIRouter:
 
     @router.post("/api/arena/action")
     def arena_action(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        return st.ensure_arena().set_action(
-            motion_id=payload.get("motion_id"),
-            action_id=payload.get("action_id"),
-            speed=payload.get("speed"),
-            loop=payload.get("loop"),
-        )
+        try:
+            return st.ensure_arena().set_action(
+                motion_id=payload.get("motion_id"),
+                action_id=payload.get("action_id"),
+                speed=payload.get("speed"),
+                loop=payload.get("loop"),
+            )
+        except (ValueError, TypeError, KeyError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.post("/api/arena/export_mp4")
     def arena_export_mp4(payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
         payload = payload or {}
         try:
             return st.ensure_arena().export_mp4(
-                duration_sec=float(payload.get("duration_sec", 4.0)),
-                fps=float(payload.get("fps", 24.0)),
+                duration_sec=finite_float(payload.get("duration_sec", 4.0), "duration_sec", lo=0.5, hi=60.0),
+                fps=finite_float(payload.get("fps", 24.0), "fps", lo=5.0, hi=60.0),
                 exports_dir=st.exports_dir,
                 reveal_finder=bool(payload.get("reveal_finder", False)),
                 aspect_ratio=payload.get("aspect_ratio"),
@@ -77,9 +82,11 @@ def build_router(st: AppState) -> APIRouter:
         try:
             while True:
                 frame = await loop.run_in_executor(None, arena.render_frame)
-                await websocket.send_text(json.dumps(frame, ensure_ascii=False))
+                await websocket.send_text(json.dumps(frame, ensure_ascii=False, allow_nan=False))
                 await asyncio.sleep(1.0 / 12.0)
-        except WebSocketDisconnect:
+        except (WebSocketDisconnect, asyncio.CancelledError, RuntimeError):
+            return
+        except Exception:
             return
 
     return router

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -20,6 +21,103 @@ REMOTE_BUNDLES_SUBDIR = "CreatorHub/02_Scene_Bundles"
 REMOTE_CLIPS_SUBDIR = "CreatorHub/03_Ready_Clips"
 REMOTE_BUNDLES_DIR = f"{REMOTE_NAME}:{REMOTE_BUNDLES_SUBDIR}/"
 REMOTE_CLIPS_DIR = f"{REMOTE_NAME}:{REMOTE_CLIPS_SUBDIR}/"
+
+ENV_RCLONE_REMOTE = "MUJOLAB_RCLONE_REMOTE"
+ENV_CLOUD_BUNDLES_DIR = "MUJOLAB_CLOUD_BUNDLES_DIR"
+ENV_CLOUD_CLIPS_DIR = "MUJOLAB_CLOUD_CLIPS_DIR"
+_LEGACY_ENV_RCLONE_REMOTE = "ROBOTERA_RCLONE_REMOTE"
+_LEGACY_ENV_CLOUD_BUNDLES_DIR = "ROBOTERA_CLOUD_BUNDLES_DIR"
+_LEGACY_ENV_CLOUD_CLIPS_DIR = "ROBOTERA_CLOUD_CLIPS_DIR"
+
+
+def _default_cloud_config_file() -> Path:
+    cfg_dir = (os.environ.get("MUJOLAB_CONFIG_DIR") or os.environ.get("ROBOTERA_CONFIG_DIR") or "").strip()
+    base = Path(cfg_dir) if cfg_dir else (Path.home() / ".config" / "mujolab")
+    return base / "cloud_config.json"
+
+
+def _format_remote_target(spec: str, default_remote: str) -> tuple[str, str, str]:
+    """Return ``(remote_name, subdir, full_remote_dir)`` from a subdir or ``remote:subdir`` spec."""
+    raw = str(spec or "").strip()
+    if ":" in raw:
+        rem, sub = raw.split(":", 1)
+        rem = rem.strip().rstrip(":") or default_remote
+        sub = sub.strip("/")
+    else:
+        rem = default_remote
+        sub = raw.strip("/")
+    full = f"{rem}:{sub}/" if sub else f"{rem}:"
+    return rem, sub, full
+
+
+def get_cloud_config(config_file: Path | None = None) -> dict[str, Any]:
+    """Resolve active ``rclone`` remote and target subdirs.
+
+    Precedence:
+      1. Environment variables (``MUJOLAB_RCLONE_REMOTE``,
+         ``MUJOLAB_CLOUD_BUNDLES_DIR``, ``MUJOLAB_CLOUD_CLIPS_DIR``, with
+         legacy ``ROBOTERA_*`` fallback)
+      2. Optional user JSON file (``~/.config/mujolab/cloud_config.json``
+         or ``$MUJOLAB_CONFIG_DIR/cloud_config.json``)
+      3. Backward-compatible module defaults (``REMOTE_NAME``, ``REMOTE_*_SUBDIR``)
+    """
+    cfg_path = Path(config_file) if config_file is not None else _default_cloud_config_file()
+    remote_name = REMOTE_NAME
+    bundles_spec = REMOTE_BUNDLES_SUBDIR
+    clips_spec = REMOTE_CLIPS_SUBDIR
+    source = "default"
+
+    if cfg_path.is_file():
+        try:
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                file_remote = str(raw.get("remote_name") or raw.get("rclone_remote") or "").strip().rstrip(":")
+                file_bundles = str(raw.get("bundles_dir") or raw.get("bundles_subdir") or "").strip()
+                file_clips = str(raw.get("clips_dir") or raw.get("clips_subdir") or "").strip()
+                if file_remote:
+                    remote_name = file_remote
+                    source = "config_file"
+                if file_bundles:
+                    bundles_spec = file_bundles
+                    source = "config_file"
+                if file_clips:
+                    clips_spec = file_clips
+                    source = "config_file"
+        except Exception:
+            pass
+
+    env_remote = (
+        os.environ.get(ENV_RCLONE_REMOTE, "") or os.environ.get(_LEGACY_ENV_RCLONE_REMOTE, "")
+    ).strip().rstrip(":")
+    env_bundles = (
+        os.environ.get(ENV_CLOUD_BUNDLES_DIR, "") or os.environ.get(_LEGACY_ENV_CLOUD_BUNDLES_DIR, "")
+    ).strip()
+    env_clips = (
+        os.environ.get(ENV_CLOUD_CLIPS_DIR, "") or os.environ.get(_LEGACY_ENV_CLOUD_CLIPS_DIR, "")
+    ).strip()
+    if env_remote:
+        remote_name = env_remote
+        source = "env"
+    if env_bundles:
+        bundles_spec = env_bundles
+        source = "env"
+    if env_clips:
+        clips_spec = env_clips
+        source = "env"
+
+    bundles_remote, bundles_subdir, remote_bundles_dir = _format_remote_target(bundles_spec, remote_name)
+    clips_remote, clips_subdir, remote_clips_dir = _format_remote_target(clips_spec, remote_name)
+    return {
+        "remote_name": remote_name,
+        "bundles_remote": bundles_remote,
+        "bundles_subdir": bundles_subdir,
+        "clips_remote": clips_remote,
+        "clips_subdir": clips_subdir,
+        "remote_bundles_dir": remote_bundles_dir,
+        "remote_clips_dir": remote_clips_dir,
+        "config_path": str(cfg_path),
+        "source": source,
+    }
 
 
 def find_rclone() -> str | None:
@@ -56,7 +154,9 @@ def list_rclone_remotes(rclone_bin: str | None = None, timeout_s: float = 5.0) -
 
 
 def get_cloud_status(exports_dir: Path | None = None) -> dict[str, Any]:
-    """Return local ``rclone`` / ``gdrive-main:`` readiness and recent local exports."""
+    """Return local ``rclone`` / configured remote readiness and recent local exports."""
+    cfg = get_cloud_config()
+    active_remote = cfg["remote_name"]
     exe = find_rclone()
     remotes: list[str] = []
     reason = ""
@@ -64,19 +164,22 @@ def get_cloud_status(exports_dir: Path | None = None) -> dict[str, Any]:
     if exe:
         ok, remotes, reason = list_rclone_remotes(exe)
         if ok:
-            ready = f"{REMOTE_NAME}:" in remotes
+            ready = f"{active_remote}:" in remotes
             if not ready:
-                reason = f"rclone 已安装但未配置 {REMOTE_NAME}:"
+                reason = f"rclone 已安装但未配置 {active_remote}:"
     else:
         reason = "未找到 rclone（可通过 brew install rclone 安装）"
     return {
         "ok": True,
         "rclone_available": bool(exe),
         "rclone_path": exe,
+        "remote_name": active_remote,
+        "remote_ready": bool(ready),
         "gdrive_main_ready": bool(ready),
         "remotes": remotes,
-        "remote_clips_dir": REMOTE_CLIPS_DIR,
-        "remote_bundles_dir": REMOTE_BUNDLES_DIR,
+        "remote_clips_dir": cfg["remote_clips_dir"],
+        "remote_bundles_dir": cfg["remote_bundles_dir"],
+        "config_source": cfg["source"],
         "reason": reason,
         "recent_exports": list_exports(exports_dir or EXPORTS_DIR)[:20],
     }
@@ -86,10 +189,11 @@ def sync_file_to_gdrive(
     local_path: Path,
     remote_subdir: str,
     *,
-    remote_name: str = REMOTE_NAME,
+    remote_name: str | None = None,
     timeout_s: float = 180.0,
 ) -> dict[str, Any]:
-    """Upload one local file to Google Drive via ``rclone copy`` (non-destructive)."""
+    """Upload one local file to the configured ``rclone`` remote via ``rclone copy`` (non-destructive)."""
+    active_remote = (remote_name or get_cloud_config()["remote_name"]).strip().rstrip(":")
     src = Path(local_path)
     if not src.is_file():
         raise FileNotFoundError(f"待同步文件不存在: {src}")
@@ -102,16 +206,16 @@ def sync_file_to_gdrive(
             "message": "未找到 rclone 可执行文件",
         }
     ok, remotes, reason = list_rclone_remotes(exe)
-    if not ok or f"{remote_name}:" not in remotes:
+    if not ok or f"{active_remote}:" not in remotes:
         return {
             "ok": False,
             "local_path": str(src),
             "remote_path": None,
-            "message": reason or f"未配置远端 {remote_name}:",
+            "message": reason or f"未配置远端 {active_remote}:",
         }
     clean_subdir = remote_subdir.strip("/")
-    remote_dir = f"{remote_name}:{clean_subdir}"
-    remote_file = f"{remote_dir}/{src.name}"
+    remote_dir = f"{active_remote}:{clean_subdir}"
+    remote_file = f"{remote_dir}/{src.name}" if clean_subdir else f"{active_remote}:{src.name}"
     proc = subprocess.run(
         [exe, "copy", str(src), remote_dir],
         capture_output=True,
@@ -140,7 +244,8 @@ def sync_ready_clips(
     *,
     exports_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Sync specified MP4 clip(s) — or the latest MP4 — to ``gdrive-main:CreatorHub/03_Ready_Clips/``."""
+    """Sync specified MP4 clip(s) — or the latest MP4 — to the configured clips remote directory."""
+    cfg = get_cloud_config()
     root = ensure_dir(Path(exports_dir) if exports_dir else EXPORTS_DIR)
     targets: list[Path] = []
     if filenames:
@@ -163,7 +268,7 @@ def sync_ready_clips(
     all_ok = True
     messages: list[str] = []
     for p in targets:
-        res = sync_file_to_gdrive(p, REMOTE_CLIPS_SUBDIR)
+        res = sync_file_to_gdrive(p, cfg["clips_subdir"], remote_name=cfg["clips_remote"])
         synced.append({"filename": p.name, "ok": bool(res["ok"]), "remote_path": res["remote_path"], "message": res["message"]})
         if not res["ok"]:
             all_ok = False
@@ -172,7 +277,7 @@ def sync_ready_clips(
     return {
         "ok": all_ok,
         "synced_files": synced,
-        "remote_dir": REMOTE_CLIPS_DIR,
+        "remote_dir": cfg["remote_clips_dir"],
         "message": "; ".join(messages),
     }
 
@@ -292,7 +397,8 @@ def export_scene_bundle(
     remote_path: str | None = None
     msg = f"已导出 6-DoF 场景轨迹包 {filename}"
     if upload_to_cloud:
-        sync_res = sync_file_to_gdrive(out_path, REMOTE_BUNDLES_SUBDIR)
+        cfg = get_cloud_config()
+        sync_res = sync_file_to_gdrive(out_path, cfg["bundles_subdir"], remote_name=cfg["bundles_remote"])
         cloud_synced = bool(sync_res.get("ok"))
         remote_path = sync_res.get("remote_path")
         msg = f"{msg}；{sync_res.get('message', '')}"
@@ -311,11 +417,17 @@ def export_scene_bundle(
 
 
 __all__ = [
+    "ENV_CLOUD_BUNDLES_DIR",
+    "ENV_CLOUD_CLIPS_DIR",
+    "ENV_RCLONE_REMOTE",
     "REMOTE_BUNDLES_DIR",
+    "REMOTE_BUNDLES_SUBDIR",
     "REMOTE_CLIPS_DIR",
+    "REMOTE_CLIPS_SUBDIR",
     "REMOTE_NAME",
     "export_scene_bundle",
     "find_rclone",
+    "get_cloud_config",
     "get_cloud_status",
     "list_rclone_remotes",
     "sync_file_to_gdrive",

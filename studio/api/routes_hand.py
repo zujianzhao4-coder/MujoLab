@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 from fastapi import APIRouter, Body, HTTPException, WebSocket, WebSocketDisconnect
 
-from studio.core.config import LOG
+from studio.core.config import LOG, finite_float
 from studio.core.filters import HAND_FILTER_PRESETS
 
 from .state import HAND_MODELS, AppState
@@ -90,6 +90,8 @@ def _hand_frame(state: AppState) -> dict[str, Any]:
         "calibration_samples": len(state.calib_buffer),
         "grasp_scene": bool(grasp.config.enabled),
         "grasp_contacts": int(grasp.contacts),
+        "finger_forces": dict(getattr(grasp, "finger_forces", {})),
+        "wrist_target": [round(float(v), 4) for v in getattr(grasp, "_wrist_target", [0.0, 0.0, 0.0])],
     }
 
 
@@ -123,6 +125,8 @@ def build_router(st: AppState) -> APIRouter:
             "state": st.last_hand_state,
             "grasp_scene": bool(grasp.config.enabled),
             "grasp_contacts": int(grasp.contacts),
+            "finger_forces": dict(getattr(grasp, "finger_forces", {})),
+            "wrist_target": [round(float(v), 4) for v in getattr(grasp, "_wrist_target", [0.0, 0.0, 0.0])],
         }
 
     @router.get("/api/hand/cameras")
@@ -165,7 +169,10 @@ def build_router(st: AppState) -> APIRouter:
             st.hand_config.mirror = bool(payload["mirror"])
         smoothing = payload.get("smoothing")
         if smoothing is not None:
-            st.hand_config.smoothing = float(smoothing)
+            try:
+                st.hand_config.smoothing = finite_float(smoothing, "smoothing", lo=0.0, hi=1.0)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         st.hand_config.post_init_guard()
         camera_index = payload.get("camera_index")
         if camera_index is not None and not isinstance(camera_index, (int, float)):
@@ -294,14 +301,25 @@ def build_router(st: AppState) -> APIRouter:
             changed["mirror"] = cfg.mirror
         for key, caster in allowed.items():
             if key in payload and payload[key] is not None:
-                setattr(cfg, key, caster(payload[key]))
+                try:
+                    val = finite_float(payload[key], key)
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                setattr(cfg, key, caster(val))
                 changed[key] = getattr(cfg, key)
-        if "finger_scale" in payload and payload["finger_scale"]:
-            seq = [float(v) for v in payload["finger_scale"]][:4]
-            while len(seq) < 4:
-                seq.append(1.0)
-            cfg.finger_scale = tuple(seq)
-            changed["finger_scale"] = list(cfg.finger_scale)
+        if "finger_scale" in payload and payload["finger_scale"] is not None:
+            raw_scale = payload["finger_scale"]
+            if not isinstance(raw_scale, (list, tuple)):
+                raise HTTPException(status_code=400, detail="finger_scale 必须是数值列表")
+            if raw_scale:
+                try:
+                    seq = [finite_float(v, "finger_scale", lo=0.1, hi=3.0) for v in raw_scale][:4]
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                while len(seq) < 4:
+                    seq.append(1.0)
+                cfg.finger_scale = tuple(seq)
+                changed["finger_scale"] = list(cfg.finger_scale)
         if "model_id" in payload and payload["model_id"]:
             if payload["model_id"] not in HAND_MODELS:
                 raise HTTPException(status_code=400, detail=f"不支持的手部模型: {payload['model_id']}")
@@ -325,6 +343,10 @@ def build_router(st: AppState) -> APIRouter:
         model_id = payload.get("model_id", st.hand_model_id)
         if model_id not in HAND_MODELS:
             raise HTTPException(status_code=400, detail=f"不支持的手部模型: {model_id}")
+        try:
+            smooth_val = finite_float(payload.get("smoothing", st.hand_config.smoothing), "smoothing", lo=0.0, hi=1.0)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         argv = [
             "-m",
             "studio.teleop.hand_live_viewer",
@@ -333,7 +355,7 @@ def build_router(st: AppState) -> APIRouter:
             "--mode",
             str(payload.get("mode", "auto")),
             "--smoothing",
-            str(float(payload.get("smoothing", st.hand_config.smoothing))),
+            str(smooth_val),
         ]
         try:
             info = st.launch_child(argv, log_name=f"hand-{model_id}")
@@ -353,6 +375,41 @@ def build_router(st: AppState) -> APIRouter:
     def hand_grasp_reset() -> dict[str, Any]:
         return st.ensure_grasp().reset()
 
+    @router.post("/api/hand/grasp_wrist")
+    def hand_grasp_wrist(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        grasp = st.ensure_grasp()
+        try:
+            x = finite_float(payload.get("x", grasp._wrist_target[0]), "x", lo=-1.0, hi=1.0)
+            y = finite_float(payload.get("y", grasp._wrist_target[1]), "y", lo=-1.0, hi=1.0)
+            z = finite_float(payload.get("z", grasp._wrist_target[2]), "z", lo=-1.0, hi=1.0)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        grasp.set_wrist_target(x, y, z)
+        return grasp.status()
+
+    @router.post("/api/hand/camera")
+    def hand_camera(payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+        p = payload or {}
+        if p.get("reset"):
+            st.hand_camera = {"azimuth": 156.0, "elevation": -16.0, "distance_scale": 2.55}
+        else:
+            try:
+                if p.get("delta_azimuth") is not None:
+                    st.hand_camera["azimuth"] = (st.hand_camera["azimuth"] + finite_float(p["delta_azimuth"], "delta_azimuth")) % 360.0
+                if p.get("delta_elevation") is not None:
+                    st.hand_camera["elevation"] = max(-85.0, min(85.0, st.hand_camera["elevation"] + finite_float(p["delta_elevation"], "delta_elevation")))
+                if p.get("delta_zoom") is not None:
+                    st.hand_camera["distance_scale"] = max(1.1, min(5.0, st.hand_camera["distance_scale"] * finite_float(p["delta_zoom"], "delta_zoom", lo=0.1, hi=10.0)))
+                if p.get("azimuth") is not None:
+                    st.hand_camera["azimuth"] = finite_float(p["azimuth"], "azimuth") % 360.0
+                if p.get("elevation") is not None:
+                    st.hand_camera["elevation"] = max(-85.0, min(85.0, finite_float(p["elevation"], "elevation")))
+                if p.get("distance_scale") is not None:
+                    st.hand_camera["distance_scale"] = max(1.1, min(5.0, finite_float(p["distance_scale"], "distance_scale")))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "camera": dict(st.hand_camera)}
+
     @router.post("/api/hand/export_mp4")
     def hand_export_mp4(payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
         payload = payload or {}
@@ -360,8 +417,8 @@ def build_router(st: AppState) -> APIRouter:
             ret = st.ensure_retargeter()
             return st.ensure_grasp().export_mp4(
                 ret,
-                duration_sec=float(payload.get("duration_sec", 5.0)),
-                fps=float(payload.get("fps", 24.0)),
+                duration_sec=finite_float(payload.get("duration_sec", 5.0), "duration_sec", lo=0.5, hi=60.0),
+                fps=finite_float(payload.get("fps", 24.0), "fps", lo=5.0, hi=60.0),
                 exports_dir=st.exports_dir,
                 reveal_finder=bool(payload.get("reveal_finder", False)),
                 aspect_ratio=str(payload.get("aspect_ratio") or "16:9"),
@@ -395,14 +452,14 @@ def build_router(st: AppState) -> APIRouter:
         try:
             while True:
                 payload = await loop.run_in_executor(None, _hand_frame, st)
-                await websocket.send_text(json.dumps(payload, ensure_ascii=False))
+                await websocket.send_text(json.dumps(payload, ensure_ascii=False, allow_nan=False))
                 await asyncio.sleep(interval)
         except WebSocketDisconnect:
             return
         except Exception as exc:  # pragma: no cover
             import traceback
 
-            if os.environ.get("ROBOTERA_WS_DEBUG"):
+            if os.environ.get("MUJOLAB_WS_DEBUG") or os.environ.get("ROBOTERA_WS_DEBUG"):
                 traceback.print_exc()
             LOG.warning("ws/hand 结束: %s: %s", type(exc).__name__, exc)
             return

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#F6F8FB" />
+    <title>MujoLab — Agent-to-Sim-to-Real Robotics Workbench</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23F4F6F8' stroke='%23D7DDE5' stroke-width='2'/%3E%3Ccircle cx='32' cy='32' r='16' fill='%231456D9'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%23FFFFFF'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body class="bg-[#F4F6F8] text-[#14171A] antialiased selection:bg-[#1456D9]/15 selection:text-[#1456D9]">
+    <div id="app-root">
+      <!-- Pre-hydration workbench shell & static contract markers (replaced seamlessly by React on boot) -->
+      <div class="min-h-screen flex items-center justify-center bg-[#F4F6F8] text-[#14171A]">
+        <div class="text-center space-y-2">
+          <div class="w-9 h-9 mx-auto rounded-lg bg-[#1456D9] flex items-center justify-center shadow-xs">
+            <span class="w-3.5 h-3.5 rounded-full bg-white block"></span>
+          </div>
+          <p class="text-sm font-semibold tracking-tight text-[#14171A]">MujoLab · Agent-to-Sim-to-Real Workbench</p>
+          <p class="text-xs text-[#6B7685]">正在初始化 Three.js 3D 物理引擎与工作台…</p>
+        </div>
+      </div>
+      <div class="sr-only" aria-hidden="true">
+        <button id="theme-toggle" type="button">明亮棚拍</button>
+        <button id="chip-env" type="button">本地环境检测</button>
+        <div id="env-drawer">本地环境检测与部署中心</div>
+        <section id="view-studio">互动仿真台</section>
+        <section id="view-learn">学习实验室</section>
+        <div id="sim-pointer-mode"></div>
+        <div id="sim-overlay-pills"></div>
+        <select id="motion-backend"></select>
+        <label>摄像头设备</label>
+        <select id="hand-camera-select"></select>
+        <div id="hand-tactile-grid"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

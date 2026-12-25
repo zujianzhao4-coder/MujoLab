@@ -32,7 +32,7 @@ def _ensure_mjpython_on_macos(argv: list[str]) -> None:
 
 def print_model_list() -> None:
     idx_map: dict[str, int] = {m.model_id: i for i, m in enumerate(MODELS, 1)}
-    print("\n=== Robotera & Embodied AI MuJoCo 模型库 ===")
+    print("\n=== MujoLab · MuJoCo 开源机器人模型库 ===")
     for cat_key, cat_title in CATEGORY_LABELS.items():
         items = [m for m in MODELS if m.category == cat_key]
         if not items:
@@ -137,7 +137,7 @@ def interactive_menu() -> ModelSpec | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Robotera & Embodied AI MuJoCo 一键仿真启动器"
+        description="MujoLab MuJoCo 一键仿真启动器"
     )
     parser.add_argument(
         "-m", "--model",

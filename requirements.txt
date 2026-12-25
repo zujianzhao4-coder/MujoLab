@@ -1,4 +1,4 @@
-# Robotera MuJoCo 仿真扩展依赖（精确锁版本，实测可用组合）
+# MujoLab MuJoCo 仿真依赖（精确锁版本，实测可用组合）
 #
 # 用法（必须用项目内虚拟环境）：
 #   ./.venv/bin/python -m pip install -r requirements.txt
@@ -9,7 +9,7 @@
 # 2) mediapipe 0.10.21 依赖 numpy<2，因此 numpy 锁定 1.26.4；
 #    mujoco 4.0.1、mink 1.4.0、onnxruntime 1.32.0 均与 numpy 1.26.4 兼容。
 # 3) 严禁安装 dex-retargeting（会解析升级 numpy>=2 破坏 mediapipe==0.10.21）。
-# 4) 不要在系统 python / ~/miniforge3 中安装，必须使用 .venv。
+# 4) 建议在项目独立 .venv 中安装，避免污染系统或 conda 基础 Python 环境。
 
 mujoco==4.0.1
 numpy==1.26.4
@@ -21,9 +21,10 @@ fastapi==0.167.0
 uvicorn[standard]==0.56.0
 python-multipart==0.0.34
 pywebview==6.2.1
-pyobjc-framework-Cocoa==13.1
-pyobjc-framework-WebKit==13.1
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
+pyobjc-framework-WebKit==13.1; sys_platform == "darwin"
 pillow==13.0.0
+PyYAML==6.0.4
 trimesh==5.2.4
 websockets==17.4
 glfw==2.11.1
@@ -31,6 +32,7 @@ mink==1.4.0
 qpsolvers[daqp]==4.13.0
 daqp==0.12.0
 onnxruntime==1.32.0
+rtmlib==0.0.16
 
 # 测试
 pytest==9.2.0

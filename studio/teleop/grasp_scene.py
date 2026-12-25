@@ -43,10 +43,13 @@ class GraspSceneConfig:
 
 def _default_objects(side: str = "right") -> list[GraspObject]:
     sign = 1.0 if side == "right" else -1.0
+    # Table top surface sits at z = 0.00; hand palm hovers over z = 0.035..0.115
+    # facing +X (tilted forward-down), placing cube_red squarely in the opposition
+    # grasp envelope between thumb and index/middle/ring fingers.
     return [
-        GraspObject(name="cube_red", shape="box", pos=[0.056, 0.022 * sign, 0.082], size=[0.022, 0.022, 0.022]),
-        GraspObject(name="cube_teal", shape="box", pos=[0.088, -0.052 * sign, 0.080], size=[0.020, 0.020, 0.020]),
-        GraspObject(name="ball_cyan", shape="sphere", pos=[0.088, 0.085 * sign, 0.082], size=[0.022]),
+        GraspObject(name="cube_red", shape="box", pos=[0.066, 0.014 * sign, 0.022], size=[0.022, 0.022, 0.022]),
+        GraspObject(name="cube_teal", shape="box", pos=[0.122, -0.058 * sign, 0.020], size=[0.020, 0.020, 0.020]),
+        GraspObject(name="ball_cyan", shape="sphere", pos=[0.122, 0.074 * sign, 0.022], size=[0.022]),
     ]
 
 
@@ -76,41 +79,76 @@ def build_grasp_scene_model(model_id: str) -> tuple[Any, list[GraspObject]]:
 
     root = ET.fromstring(xml_text)
 
-    # Ensure gravity and stable contact solver
+    # Portable MJCFs store relative meshdir/assetdir paths relative to spec.path.parent;
+    # resolve them in memory so from_xml_string() locates assets regardless of cwd.
+    compiler_el = root.find("compiler")
+    if compiler_el is not None:
+        for attr in ("meshdir", "texturedir", "assetdir"):
+            raw_dir = compiler_el.get(attr)
+            if raw_dir and not Path(raw_dir).is_absolute():
+                compiler_el.set(attr, str((spec.path.parent / raw_dir).resolve()))
+
+    # Ensure gravity and stable elliptic friction-cone contact solver
     opt = root.find("option")
     if opt is None:
         opt = ET.SubElement(root, "option")
     opt.set("timestep", "0.002")
+    opt.set("iterations", "50")
+    opt.set("solver", "Newton")
+    opt.set("cone", "elliptic")
+    opt.set("noslip_iterations", "3")
     opt.set("gravity", "0 0 -9.81")
 
     worldbody = root.find("worldbody")
     if worldbody is None:
         worldbody = ET.SubElement(root, "worldbody")
 
-    # Move all existing worldbody elements (the fixed hand base) into a movable wrist body
-    existing_children = list(worldbody)
-    for child in existing_children:
+    # Move hand elements into a movable wrist body above z = 0.00 tabletop.
+    # Skip scene floor planes, lights, cameras, and free-floating props (e.g. shadow_hand's cube)
+    # because MuJoCo forbids plane geoms and freejoints outside <worldbody>.
+    def _is_non_hand_world_child(el: ET.Element) -> bool:
+        if el.tag in ("light", "camera"):
+            return True
+        if el.tag == "geom" and str(el.get("type") or "").strip().lower() == "plane":
+            return True
+        if el.tag == "body":
+            if el.find("freejoint") is not None:
+                return True
+            for j in el.findall("joint"):
+                if str(j.get("type") or "").strip().lower() == "free":
+                    return True
+        return False
+
+    existing_children = [c for c in list(worldbody) if not _is_non_hand_world_child(c)]
+    for child in list(worldbody):
         worldbody.remove(child)
 
-    wrist_body = ET.SubElement(worldbody, "body", {"name": "hand_wrist_base", "pos": "0 0 0"})
+    is_xhand = "xhand" in model_id
+    wrist_pos = "-0.062 0.0 0.066" if is_xhand else "0.0 0.0 0.05"
+    wrist_euler = "0 1.00 0" if is_xhand else "0 0 0"
+    wrist_body = ET.SubElement(
+        worldbody,
+        "body",
+        {"name": "hand_wrist_base", "pos": wrist_pos, "euler": wrist_euler},
+    )
     for tag, name, axis, rng in (
-        ("slide", "wrist_x", "1 0 0", "-0.12 0.12"),
+        ("slide", "wrist_x", "1 0 0", "-0.12 0.14"),
         ("slide", "wrist_y", "0 1 0", "-0.12 0.12"),
-        ("slide", "wrist_z", "0 0 1", "-0.06 0.14"),
+        ("slide", "wrist_z", "0 0 1", "-0.04 0.16"),
     ):
         ET.SubElement(
             wrist_body,
             "joint",
-            {"name": name, "type": tag, "axis": axis, "limited": "true", "range": rng, "damping": "2.0"},
+            {"name": name, "type": tag, "axis": axis, "limited": "true", "range": rng, "damping": "6.0"},
         )
     for child in existing_children:
         wrist_body.append(child)
 
-    # Add lighting & tabletop (surface at z = 0.060)
+    # Add lighting & tabletop (top surface cleanly at z = 0.000)
     ET.SubElement(
         worldbody,
         "light",
-        {"directional": "true", "diffuse": "0.8 0.8 0.85", "pos": "0.2 -0.2 0.8", "dir": "-0.2 0.2 -1"},
+        {"directional": "true", "diffuse": "0.85 0.85 0.88", "pos": "0.2 -0.2 0.8", "dir": "-0.2 0.2 -1"},
     )
     ET.SubElement(
         worldbody,
@@ -118,19 +156,19 @@ def build_grasp_scene_model(model_id: str) -> tuple[Any, list[GraspObject]]:
         {
             "name": "grasp_table",
             "type": "box",
-            "size": "0.28 0.28 0.015",
-            "pos": "0.06 0.0 0.045",
-            "rgba": "0.20 0.24 0.30 1",
+            "size": "0.32 0.32 0.015",
+            "pos": "0.04 0.0 -0.015",
+            "rgba": "0.17 0.20 0.25 1",
             "friction": "1.2 0.05 0.01",
             "condim": "4",
         },
     )
 
-    # Add graspable physics objects
+    # Add graspable physics objects resting squarely on z = 0.000
     obj_rgba = {
-        "cube_red": "0.92 0.24 0.22 1",
+        "cube_red": "0.90 0.28 0.22 1",
         "cube_teal": "0.14 0.72 0.65 1",
-        "ball_cyan": "0.20 0.76 0.94 1",
+        "ball_cyan": "0.24 0.74 0.94 1",
     }
     for obj in objects:
         b = ET.SubElement(
@@ -144,25 +182,31 @@ def build_grasp_scene_model(model_id: str) -> tuple[Any, list[GraspObject]]:
             "type": obj.shape,
             "size": " ".join(f"{v:.4f}" for v in obj.size),
             "rgba": obj_rgba.get(obj.name, "0.9 0.5 0.2 1"),
-            "mass": "0.08",
-            "friction": "1.5 0.08 0.02",
+            "mass": "0.06",
+            "friction": "1.6 0.08 0.02",
             "condim": "4",
+            "solref": "0.008 1",
+            "solimp": "0.95 0.99 0.001",
         }
         ET.SubElement(b, "geom", geom_attrib)
 
-    # Build position actuators for wrist + all hand joints
+    # Build/ensure position actuators for wrist + all hand joints
     actuator_el = root.find("actuator")
     if actuator_el is None:
         actuator_el = ET.SubElement(root, "actuator")
     existing_act_joints = {
         a.get("joint") for a in actuator_el if a.get("joint")
     }
-    for wj in ("wrist_x", "wrist_y", "wrist_z"):
+    for wj, rng in (
+        ("wrist_x", "-0.12 0.14"),
+        ("wrist_y", "-0.12 0.12"),
+        ("wrist_z", "-0.04 0.16"),
+    ):
         if wj not in existing_act_joints:
             ET.SubElement(
                 actuator_el,
                 "position",
-                {"name": f"act_{wj}", "joint": wj, "kp": "80", "kv": "12", "ctrllimited": "true", "ctrlrange": "-0.12 0.14"},
+                {"name": f"act_{wj}", "joint": wj, "kp": "140", "kv": "18", "ctrllimited": "true", "ctrlrange": rng},
             )
     for j_el in root.iter("joint"):
         jname = j_el.get("name")
@@ -177,10 +221,12 @@ def build_grasp_scene_model(model_id: str) -> tuple[Any, list[GraspObject]]:
             {
                 "name": f"act_{jname}",
                 "joint": jname,
-                "kp": "1.2",
-                "kv": "0.25",
+                "kp": "2.6",
+                "kv": "0.35",
                 "ctrllimited": "true",
                 "ctrlrange": rng,
+                "forcelimited": "true",
+                "forcerange": "-1.2 1.2",
             },
         )
 
@@ -200,6 +246,10 @@ class GraspSceneManager:
         self.recording: bool = False
         self.objects: list[GraspObject] = _default_objects("right")
         self.contacts: int = 0
+        self.finger_forces: dict[str, float] = {
+            "thumb": 0.0, "index": 0.0, "mid": 0.0, "ring": 0.0, "pinky": 0.0, "palm": 0.0
+        }
+        self._geom_finger: dict[int, str] = {}
         self.model: Any = None
         self.data: Any = None
         self._hand_joint_names: list[str] = []
@@ -211,13 +261,14 @@ class GraspSceneManager:
         self._wrist_target = np.zeros(3, dtype=float)
         self._gl_pool: ThreadPoolExecutor | None = None
         self._gl_renderer: OffscreenRenderer | None = None
-        self._gl_model_key: int | None = None
+        self._loaded_model_id: str | None = None
 
     def _ensure_scene_loaded(self, model_id: str | None = None) -> None:
         import mujoco
 
-        target_mid = model_id or self.config.model_id
-        if self.model is not None and self.config.model_id == target_mid:
+        target_mid = str(model_id or self.config.model_id)
+        if self.model is not None and self._loaded_model_id == target_mid:
+            self.config.model_id = target_mid
             return
         model, objs = build_grasp_scene_model(target_mid)
         apply_model_look(model, self.look, renderer=None)
@@ -227,6 +278,8 @@ class GraspSceneManager:
         self.model = model
         self.data = data
         self.objects = objs
+        self._loaded_model_id = target_mid
+        self.config.model_id = target_mid
         self._joint_qadr = {}
         self._joint_act = {}
         for j in range(model.njnt):
@@ -243,6 +296,7 @@ class GraspSceneManager:
         self._obj_body_ids = {}
         self._obj_geom_ids = set()
         self._hand_geom_ids = set()
+        self._geom_finger = {}
         obj_names = {o.name for o in objs}
         for o in objs:
             bid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, o.name)
@@ -250,14 +304,29 @@ class GraspSceneManager:
                 self._obj_body_ids[o.name] = bid
         table_gid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "grasp_table")
         for g in range(model.ngeom):
-            gname = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, g) or ""
+            gname = (mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, g) or "").lower()
             bid = int(model.geom_bodyid[g])
+            bname = (mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, bid) or "").lower()
             if bid in self._obj_body_ids.values():
                 self._obj_geom_ids.add(g)
             elif g != table_gid and "table" not in gname:
                 self._hand_geom_ids.add(g)
+                joined = f"{gname} {bname}"
+                for fkey, toks in (
+                    ("thumb", ("thumb", "th")),
+                    ("index", ("index", "ff")),
+                    ("mid", ("mid", "mf")),
+                    ("ring", ("ring", "rf")),
+                    ("pinky", ("pinky", "lf")),
+                ):
+                    if any(t in joined for t in toks):
+                        self._geom_finger[g] = fkey
+                        break
+                else:
+                    self._geom_finger[g] = "palm"
         self._wrist_target = np.zeros(3, dtype=float)
         self.contacts = 0
+        self.finger_forces = {"thumb": 0.0, "index": 0.0, "mid": 0.0, "ring": 0.0, "pinky": 0.0, "palm": 0.0}
 
     def set_enabled(self, enabled: bool, model_id: str | None = None) -> dict[str, Any]:
         with self.lock:
@@ -326,19 +395,27 @@ class GraspSceneManager:
                     d.ctrl[act] = clamp(float(self._wrist_target[idx]), lo, hi)
 
             peak_cnt = 0
+            forces = {"thumb": 0.0, "index": 0.0, "mid": 0.0, "ring": 0.0, "pinky": 0.0, "palm": 0.0}
+            c_force = np.zeros(6, dtype=float)
             for _ in range(max(1, int(substeps))):
                 mujoco.mj_step(m, d)
                 sub_cnt = 0
                 for i in range(d.ncon):
                     con = d.contact[i]
                     g1, g2 = int(con.geom1), int(con.geom2)
-                    if (g1 in self._hand_geom_ids and g2 in self._obj_geom_ids) or (
-                        g2 in self._hand_geom_ids and g1 in self._obj_geom_ids
-                    ):
+                    hand_g = g1 if (g1 in self._hand_geom_ids and g2 in self._obj_geom_ids) else (
+                        g2 if (g2 in self._hand_geom_ids and g1 in self._obj_geom_ids) else -1
+                    )
+                    if hand_g >= 0:
                         sub_cnt += 1
+                        mujoco.mj_contactForce(m, d, i, c_force)
+                        fn = float(np.linalg.norm(c_force[:3]))
+                        fkey = self._geom_finger.get(hand_g, "palm")
+                        forces[fkey] = max(forces[fkey], fn)
                 if sub_cnt > peak_cnt:
                     peak_cnt = sub_cnt
             self.contacts = int(peak_cnt)
+            self.finger_forces = {k: round(float(v), 3) for k, v in forces.items()}
             self._sync_objects_from_data()
             return self.status()
 
@@ -358,6 +435,8 @@ class GraspSceneManager:
                 "model_id": self.config.model_id,
                 "objects": [o.as_dict() for o in self.objects],
                 "grasp_contacts": int(self.contacts),
+                "finger_forces": dict(self.finger_forces),
+                "wrist_target": [round(float(v), 4) for v in self._wrist_target],
             }
 
     # ------------------------------------------------------------------
@@ -381,10 +460,9 @@ class GraspSceneManager:
         import mujoco
 
         active_look = look_override if look_override is not None else self.look
-        key = id(model)
         if (
             self._gl_renderer is None
-            or self._gl_model_key != key
+            or self._gl_renderer.model is not model
             or self._gl_renderer.width != int(width)
             or self._gl_renderer.height != int(height)
         ):
@@ -397,13 +475,12 @@ class GraspSceneManager:
                 look=active_look,
                 inject_floor_if_missing=False,
             )
-            self._gl_model_key = key
         d = mujoco.MjData(model)
         d.qpos[:] = qpos
         mujoco.mj_forward(model, d)
         center, radius = scene_bounds(d, model)
-        side_az = 235.0 if "left" in self.config.model_id else 125.0
-        base_cam = {"azimuth": side_az, "elevation": -26.0, "distance_scale": 2.0, "pan": [0.0, 0.0]}
+        side_az = 225.0 if "left" in self.config.model_id else 132.0
+        base_cam = {"azimuth": side_az, "elevation": -24.0, "distance_scale": 1.65, "pan": [0.0, 0.0]}
         lookat, az, el, dist_scale, _ = compute_studio_camera(
             active_look.camera_mode,
             base_cam,
@@ -463,12 +540,13 @@ class GraspSceneManager:
         material_override: bool | None = None,
     ) -> dict[str, Any]:
         """Record a synthetic grasp-and-lift demonstration clip to ``exports/hand_<ts>.mp4``."""
+        from studio.core.config import finite_float
         from studio.retarget.hand_retarget import HandRetargeter
         from studio.teleop.synthetic_hand import SyntheticPose, pose_to_landmarks
 
         w, h = resolve_aspect_size(aspect_ratio)
-        fps_val = max(5.0, min(float(fps), 60.0))
-        dur = max(0.5, min(float(duration_sec), 30.0))
+        fps_val = finite_float(fps, "fps", lo=5.0, hi=60.0)
+        dur = finite_float(duration_sec, "duration_sec", lo=0.5, hi=30.0)
         n_frames = max(2, int(round(dur * fps_val)))
         target_model_id = getattr(ret, "model_id", self.config.model_id)
         iso_ret = HandRetargeter(target_model_id, getattr(ret, "config", None))
@@ -476,24 +554,25 @@ class GraspSceneManager:
         dt = 1.0 / fps_val
 
         with self._export_lock:
-            with self.lock:
-                self.recording = True
-                self.set_enabled(True, model_id=target_model_id)
-                self.reset()
-                exp_look = self.look.copy().update(
-                    visual_preset=visual_preset,
-                    color_scheme=color_scheme,
-                    material_override=material_override,
-                    camera_mode=camera_mode,
-                )
-
-            exporter = VideoExporter(
-                prefix="hand",
-                fps=fps_val,
-                exports_dir=exports_dir or EXPORTS_DIR,
-            )
-            t_now = time.monotonic()
+            exporter: VideoExporter | None = None
             try:
+                with self.lock:
+                    self.recording = True
+                    self.set_enabled(True, model_id=target_model_id)
+                    self.reset()
+                    exp_look = self.look.copy().update(
+                        visual_preset=visual_preset,
+                        color_scheme=color_scheme,
+                        material_override=material_override,
+                        camera_mode=camera_mode,
+                    )
+
+                exporter = VideoExporter(
+                    prefix="hand",
+                    fps=fps_val,
+                    exports_dir=exports_dir or EXPORTS_DIR,
+                )
+                t_now = time.monotonic()
                 for i in range(n_frames):
                     phase = i / max(n_frames - 1, 1)
                     # 0..0.3: open approach, 0.3..0.65: close around cube_red, 0.65..0.85: lift, 0.85..1.0: release
@@ -538,12 +617,18 @@ class GraspSceneManager:
                     exporter.write_frame(rgb)
 
                 res = exporter.close()
+                exporter = None
                 if reveal_finder:
-                    reveal_in_finder(exporter.path)
+                    reveal_in_finder(res.path)
                 out = res.as_dict()
                 out.update({"aspect_ratio": aspect_ratio, **exp_look.as_dict()})
                 return out
             finally:
+                if exporter is not None:
+                    try:
+                        exporter.close()
+                    except Exception:
+                        pass
                 with self.lock:
                     self.recording = False
                     if self.model is not None:

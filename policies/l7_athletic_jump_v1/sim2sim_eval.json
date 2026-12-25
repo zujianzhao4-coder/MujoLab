@@ -1,0 +1,71 @@
+{
+  "policy_id": "l7_athletic_jump_v1",
+  "model_id": "robotera_l7",
+  "task": "athletic_jump",
+  "unperturbed": {
+    "survived_sec": 9.6,
+    "target_sec": 9.6,
+    "survived_full": true,
+    "fell": false,
+    "mean_tilt_deg": 3.38,
+    "max_tilt_deg": 11.04,
+    "mean_base_z": 0.8163,
+    "min_base_z": 0.6342,
+    "max_base_z": 1.0385,
+    "max_both_feet_air_m": 0.2048,
+    "both_air_total_sec": 0.66,
+    "mean_torque_rms_nm": 18.27
+  },
+  "max_survived_push_n": 120.0,
+  "push_sweep": [
+    {
+      "force_n": 40.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 60.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 80.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 100.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 120.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    }
+  ],
+  "mp4": {
+    "ok": true,
+    "path": "exports/l7_athletic_jump_v1_1080p.mp4",
+    "filename": "l7_athletic_jump_v1_1080p.mp4",
+    "frames": 130,
+    "fps": 24.0,
+    "duration_sec": 5.417,
+    "size_bytes": 3960657,
+    "width": 1920,
+    "height": 1080,
+    "aspect_ratio": "16:9",
+    "visual_preset": "gallery_light",
+    "visual_preset_label": "日光白棚工作室",
+    "material_override": true,
+    "color_scheme": "star_titanium",
+    "color_scheme_label": "星动极简白钛",
+    "camera_mode": "tracking",
+    "camera_mode_label": "自动跟踪 (Tracking)"
+  }
+}

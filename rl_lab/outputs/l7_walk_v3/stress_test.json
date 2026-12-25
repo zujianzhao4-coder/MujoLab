@@ -1,0 +1,93 @@
+{
+  "ok": true,
+  "policy_id": "l7_walk_v3",
+  "model_id": "robotera_l7",
+  "tested_at": 1798011103.312653,
+  "passed_count": 5,
+  "total_count": 5,
+  "readiness_score": 84.9,
+  "verdict": "READY",
+  "scenarios": [
+    {
+      "id": "nominal",
+      "label": "标称稳态 (1G · 柏油)",
+      "passed": true,
+      "fell": false,
+      "survived_s": 3.5,
+      "target_s": 3.5,
+      "max_tilt_deg": 11.5,
+      "torque_rms_nm": 38.2,
+      "peak_torque_nm": 261.4,
+      "torque_sat_pct": 0.3,
+      "mean_slip_mm_s": 140.2,
+      "v_fwd_mean": 0.57,
+      "note": "通过，轻微足底滑移 (140 mm/s)"
+    },
+    {
+      "id": "lateral_push",
+      "label": "强侧推抗扰 (100N · 90°)",
+      "passed": true,
+      "fell": false,
+      "survived_s": 3.5,
+      "target_s": 3.5,
+      "max_tilt_deg": 11.2,
+      "torque_rms_nm": 38.0,
+      "peak_torque_nm": 261.4,
+      "torque_sat_pct": 0.3,
+      "mean_slip_mm_s": 153.4,
+      "v_fwd_mean": 0.65,
+      "note": "通过，但足底滑移偏大 (153 mm/s)"
+    },
+    {
+      "id": "low_friction",
+      "label": "湿滑低摩擦 (μ = 0.25)",
+      "passed": true,
+      "fell": false,
+      "survived_s": 3.5,
+      "target_s": 3.5,
+      "max_tilt_deg": 12.3,
+      "torque_rms_nm": 37.0,
+      "peak_torque_nm": 238.5,
+      "torque_sat_pct": 0.4,
+      "mean_slip_mm_s": 248.3,
+      "v_fwd_mean": 0.485,
+      "note": "通过，但足底滑移偏大 (248 mm/s)"
+    },
+    {
+      "id": "payload_8kg",
+      "label": "躯干负重搬运 (+8 kg)",
+      "passed": true,
+      "fell": false,
+      "survived_s": 3.5,
+      "target_s": 3.5,
+      "max_tilt_deg": 13.6,
+      "torque_rms_nm": 43.0,
+      "peak_torque_nm": 278.3,
+      "torque_sat_pct": 0.1,
+      "mean_slip_mm_s": 163.8,
+      "v_fwd_mean": 0.48,
+      "note": "通过，但足底滑移偏大 (164 mm/s)"
+    },
+    {
+      "id": "latency_20ms",
+      "label": "真机通信延迟 (+20ms · 噪声)",
+      "passed": true,
+      "fell": false,
+      "survived_s": 3.5,
+      "target_s": 3.5,
+      "max_tilt_deg": 12.3,
+      "torque_rms_nm": 39.2,
+      "peak_torque_nm": 273.7,
+      "torque_sat_pct": 0.1,
+      "mean_slip_mm_s": 157.8,
+      "v_fwd_mean": 0.578,
+      "note": "通过，但足底滑移偏大 (158 mm/s)"
+    }
+  ],
+  "bottlenecks": [
+    "强侧推抗扰 (100N · 90°) 足底打滑偏高（153 mm/s）",
+    "湿滑低摩擦 (μ = 0.25) 足底打滑偏高（248 mm/s）",
+    "躯干负重搬运 (+8 kg) 足底打滑偏高（164 mm/s）",
+    "真机通信延迟 (+20ms · 噪声) 足底打滑偏高（158 mm/s）"
+  ]
+}

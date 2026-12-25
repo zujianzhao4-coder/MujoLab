@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from dataclasses import dataclass
@@ -28,7 +29,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from studio.core.config import ROOT_DIR, VENV_MJPYTHON
+from studio.core.config import ROOT_DIR, VENV_MJPYTHON, clamp
 from .motion_library import load_metadata, load_trajectory
 
 REPLAY_MODES = ("kinematic", "pd_control")
@@ -40,6 +41,8 @@ class ReplayConfig:
     speed: float = 1.0
     loop: bool = False
     use_qvel: bool = False
+    kp_scale: float = 1.0
+    kd_scale: float = 1.0
 
 
 @dataclass
@@ -86,6 +89,11 @@ class MotionReplayer:
         self.model = mujoco.MjModel.from_xml_path(str(model_path))
         self.data = mujoco.MjData(self.model)
         self.qpos = np.asarray(self.data_npz["qpos"], dtype=float)
+        self.qvel = (
+            np.asarray(self.data_npz["qvel"], dtype=float)
+            if "qvel" in self.data_npz
+            else None
+        )
         self.ctrl = np.asarray(self.data_npz["ctrl"], dtype=float) if "ctrl" in self.data_npz else np.zeros((len(self.qpos), self.model.nu))
         self.timestamps = np.asarray(self.data_npz["timestamps"], dtype=float)
         self.fps = float(self.data_npz.get("fps", 30.0))
@@ -93,6 +101,61 @@ class MotionReplayer:
             raise ValueError(f"轨迹 nq={self.qpos.shape[1]} 与模型 nq={self.model.nq} 不一致")
         self.trunk_id = self._trunk_body()
         self.names = [n for n in self.data_npz.get("joint_names", [])]
+        self._joint_qpos_indices = self._discover_joint_qpos_indices()
+        self._actuators = self._discover_actuators()
+
+    def _discover_joint_qpos_indices(self) -> np.ndarray:
+        """Indices of hinge/slide joints only (excludes freejoint xyz+quat and ball quats)."""
+        import mujoco
+
+        idxs: list[int] = []
+        for j in range(self.model.njnt):
+            jt = int(self.model.jnt_type[j])
+            if jt in (int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE)):
+                idxs.append(int(self.model.jnt_qposadr[j]))
+        return np.array(idxs, dtype=np.int64)
+
+    def _discover_actuators(self) -> list[dict[str, Any]]:
+        """Classify each actuator as ``position`` (<position>) vs ``torque`` (<motor>)."""
+        import mujoco
+
+        m = self.model
+        acts: list[dict[str, Any]] = []
+        for a in range(m.nu):
+            is_joint = int(m.actuator_trntype[a]) == int(mujoco.mjtTrn.mjTRN_JOINT)
+            jid = int(m.actuator_trnid[a, 0]) if is_joint else -1
+            gain_fixed = int(m.actuator_gaintype[a]) == int(mujoco.mjtGain.mjGAIN_FIXED)
+            bias_affine = int(m.actuator_biastype[a]) == int(mujoco.mjtBias.mjBIAS_AFFINE)
+            is_position = bool(gain_fixed and bias_affine and float(m.actuator_biasprm[a, 1]) < 0.0)
+            limited = bool(m.actuator_ctrllimited[a])
+            lo = float(m.actuator_ctrlrange[a, 0]) if limited else -np.inf
+            hi = float(m.actuator_ctrlrange[a, 1]) if limited else np.inf
+            qadr = int(m.jnt_qposadr[jid]) if 0 <= jid < m.njnt else -1
+            dadr = int(m.jnt_dofadr[jid]) if 0 <= jid < m.njnt else -1
+            jname = (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_JOINT, jid) or "").lower() if 0 <= jid < m.njnt else ""
+            if any(k in jname for k in ("hip", "knee", "ankle")):
+                kp, kd = 240.0, 16.0
+            elif "waist" in jname or "torso" in jname:
+                kp, kd = 180.0, 12.0
+            elif "shoulder" in jname or "elbow" in jname or "arm" in jname:
+                kp, kd = 70.0, 5.0
+            else:
+                kp, kd = 40.0, 3.5
+            acts.append(
+                {
+                    "index": a,
+                    "jid": jid,
+                    "qadr": qadr,
+                    "dadr": dadr,
+                    "mode": "position" if is_position else "torque",
+                    "limited": limited,
+                    "lo": lo,
+                    "hi": hi,
+                    "kp": kp,
+                    "kd": kd,
+                }
+            )
+        return acts
 
     def _trunk_body(self) -> int:
         """Body whose height tells whether the robot is standing.
@@ -113,41 +176,93 @@ class MotionReplayer:
         return 1 if self.model.nbody > 1 else 0
 
     # -- kinematic ---------------------------------------------------------
+    def _clamp_frame(self, frame: int) -> int:
+        n = int(self.qpos.shape[0])
+        if n <= 0:
+            return 0
+        return int(np.clip(int(frame), 0, n - 1))
+
     def apply_kinematic(self, frame: int) -> None:
         import mujoco
 
-        self.data.qpos[:] = self.qpos[frame]
+        idx = self._clamp_frame(frame)
+        self.data.qpos[:] = self.qpos[idx]
         mujoco.mj_forward(self.model, self.data)
 
     # -- pd tracking -------------------------------------------------------
     def init_pd(self, frame: int = 0) -> None:
         import mujoco
 
-        self.data.qpos[:] = self.qpos[frame]
+        idx = self._clamp_frame(frame)
+        self.data.qpos[:] = self.qpos[idx]
         if self.model.nkey > 0:
             pass  # keyframes are skipped: the trajectory start wins
         self.data.qvel[:] = 0.0
         mujoco.mj_forward(self.model, self.data)
 
     def step_pd(self, frame: int) -> float:
+        """Advance one physics step using proper torque PD + ``qfrc_bias`` vs position servo."""
         import mujoco
 
-        target = self.ctrl[frame] if self.model.nu else np.zeros(0)
+        frame = self._clamp_frame(frame)
         if self.model.nu:
-            lo = self.model.actuator_ctrlrange[:, 0]
-            hi = self.model.actuator_ctrlrange[:, 1]
-            limited = self.model.actuator_ctrllimited.astype(bool)
-            clipped = np.clip(target, np.where(limited, lo, -np.inf), np.where(limited, hi, np.inf))
-            self.data.ctrl[:] = clipped
+            mujoco.mj_forward(self.model, self.data)
+            raw_kp_scale = float(getattr(self.config, "kp_scale", 1.0))
+            raw_kd_scale = float(getattr(self.config, "kd_scale", 1.0))
+            kp_scale = clamp(raw_kp_scale, 0.0, 5.0) if math.isfinite(raw_kp_scale) else 1.0
+            kd_scale = clamp(raw_kd_scale, 0.0, 5.0) if math.isfinite(raw_kd_scale) else 1.0
+            use_qd_ref = bool(
+                self.config.use_qvel
+                and self.qvel is not None
+                and self.qvel.ndim == 2
+                and self.qvel.shape[1] == self.model.nv
+                and frame < self.qvel.shape[0]
+            )
+            q_ref_row = self.qpos[frame]
+            for info in self._actuators:
+                a = info["index"]
+                qadr = info["qadr"]
+                dadr = info["dadr"]
+                if info["mode"] == "position":
+                    cmd = float(q_ref_row[qadr]) if qadr >= 0 else float(self.ctrl[frame, a])
+                elif qadr >= 0 and dadr >= 0:
+                    q_ref = float(q_ref_row[qadr])
+                    qd_ref = float(self.qvel[frame, dadr]) if use_qd_ref else 0.0
+                    q_cur = float(self.data.qpos[qadr])
+                    qd_cur = float(self.data.qvel[dadr])
+                    ff = float(self.data.qfrc_bias[dadr])
+                    kp = info["kp"] * kp_scale
+                    kd = info["kd"] * kd_scale
+                    cmd = ff + kp * (q_ref - q_cur) + kd * (qd_ref - qd_cur)
+                else:
+                    cmd = float(self.ctrl[frame, a])
+                if info["limited"]:
+                    cmd = float(np.clip(cmd, info["lo"], info["hi"]))
+                self.data.ctrl[a] = cmd
         mujoco.mj_step(self.model, self.data)
-        return float(np.max(np.abs(self.data.qpos - self.qpos[frame]))) if self.model.nq else 0.0
+        if self._joint_qpos_indices.size > 0:
+            return float(
+                np.max(
+                    np.abs(
+                        self.data.qpos[self._joint_qpos_indices]
+                        - self.qpos[frame, self._joint_qpos_indices]
+                    )
+                )
+            )
+        return 0.0
 
     # -- frame selection ---------------------------------------------------
     def frame_at_time(self, t: float) -> int:
-        if t <= 0:
+        try:
+            tv = float(t)
+        except (TypeError, ValueError):
             return 0
-        idx = int(np.searchsorted(self.timestamps, t, side="right") - 1)
-        return int(np.clip(idx, 0, self.qpos.shape[0] - 1))
+        if math.isnan(tv) or tv <= 0:
+            return 0
+        if math.isinf(tv):
+            return max(0, self.qpos.shape[0] - 1)
+        idx = int(np.searchsorted(self.timestamps, tv, side="right") - 1)
+        return int(np.clip(idx, 0, max(0, self.qpos.shape[0] - 1)))
 
     def total_duration(self) -> float:
         return float(self.timestamps[-1] - self.timestamps[0]) if len(self.timestamps) else 0.0
@@ -164,23 +279,28 @@ def replay_headless(motion_dir: Path | str, config: ReplayConfig | None = None,
     if config.mode == "pd_control":
         rp.init_pd(0)
         stats.initial_trunk_z = float(rp.data.xpos[rp.trunk_id, 2])
-        dt = float(rp.model.opt.timestep)
+        min_z = stats.initial_trunk_z
         for i in range(n):
             k = rp.step_pd(i)
             stats.steps += 1
             stats.max_abs_error = max(stats.max_abs_error, k)
+            cur_z = float(rp.data.xpos[rp.trunk_id, 2])
+            if cur_z < min_z:
+                min_z = cur_z
             if frame_cb and render_every and i % render_every == 0:
                 frame_cb(i, rp.data.qpos.copy())
-        stats.fell = bool(rp.data.xpos[rp.trunk_id, 2] < 0.55 * max(stats.initial_trunk_z, 1e-6))
+        stats.min_trunk_z = min_z
+        stats.fell = bool(min_z < 0.55 * max(stats.initial_trunk_z, 1e-6))
     else:
         for i in range(n):
             rp.apply_kinematic(i)
             stats.frames += 1
             if frame_cb and render_every and i % render_every == 0:
                 frame_cb(i, rp.data.qpos.copy())
+        stats.min_trunk_z = (
+            float(np.min([_trunk_z(rp, i) for i in range(0, n, max(1, n // 20))])) if n else 0.0
+        )
     stats.sim_time = float(rp.data.time)
-    stats.min_trunk_z = float(rp.data.xpos[rp.trunk_id, 2]) if config.mode == "pd_control" else (
-        float(np.min([_trunk_z(rp, i) for i in range(0, n, max(1, n // 20))])) if n else 0.0)
     stats.finite = bool(np.all(np.isfinite(rp.data.qpos)) and np.all(np.isfinite(rp.data.qvel)))
     stats.wall_seconds = time.perf_counter() - t0
     return stats
@@ -198,12 +318,32 @@ def _trunk_z(rp: MotionReplayer, frame: int) -> float:
     return float(rp.data.xpos[rp.trunk_id, 2])
 
 
+def _auto_front_azimuth(model: Any, offset_deg: float = -22.0) -> float:
+    """Compute a front-3/4 MuJoCo free-camera azimuth facing the robot's front."""
+    import math
+
+    try:
+        from studio.retarget.ik_solver import DifferentialIKSolver, IKConfig
+        from studio.retarget.smplx_importer import _robot_heading_matrix
+
+        solver = DifferentialIKSolver(model, IKConfig(backend="dls_ik", max_iters=1, ground_align=False))
+        R_head, _ = _robot_heading_matrix(model, solver)
+        fwd = R_head[:, 0]
+        # MuJoCo azimuth is the camera look direction; facing robot front looks along -fwd
+        front_az = math.degrees(math.atan2(-float(fwd[1]), -float(fwd[0])))
+        return float((front_az + offset_deg) % 360.0)
+    except Exception:
+        return 155.0
+
+
 def render_preview_frames(motion_dir: Path | str, count: int = 6, height: int = 360, width: int = 480,
-                          azimuth: float = 135.0, elevation: float = -12.0) -> list[np.ndarray]:
-    """Render ``count`` evenly spaced frames of the motion (offscreen)."""
+                          azimuth: float | None = None, elevation: float = -10.0,
+                          distance_scale: float = 2.55) -> list[np.ndarray]:
+    """Render ``count`` evenly spaced frames of the motion (offscreen) from a front-3/4 view."""
     from studio.core.render import OffscreenRenderer
 
     rp = MotionReplayer(motion_dir, ReplayConfig(mode="kinematic"))
+    az = float(azimuth) if azimuth is not None else _auto_front_azimuth(rp.model)
     renderer = OffscreenRenderer(rp.model, height=height, width=width)
     n = rp.qpos.shape[0]
     idx = np.linspace(0, n - 1, max(1, count)).round().astype(int).tolist()
@@ -211,7 +351,9 @@ def render_preview_frames(motion_dir: Path | str, count: int = 6, height: int = 
     try:
         for i in idx:
             rp.apply_kinematic(i)
-            frames.append(renderer.render(rp.data, azimuth=azimuth, elevation=elevation, distance_scale=2.1))
+            frames.append(
+                renderer.render(rp.data, azimuth=az, elevation=elevation, distance_scale=distance_scale)
+            )
     finally:
         renderer.close()
     return frames
@@ -224,12 +366,17 @@ def _reexec_under_mjpython(argv: list[str]) -> None:
     import os
     import platform
 
-    if platform.system() != "Darwin" or os.environ.get("MJPYTHON_BIN") or os.environ.get("ROBOTERA_MJPYTHON"):
+    if (
+        platform.system() != "Darwin"
+        or os.environ.get("MJPYTHON_BIN")
+        or os.environ.get("MUJOLAB_MJPYTHON")
+        or os.environ.get("ROBOTERA_MJPYTHON")
+    ):
         return
     mjpython = Path(VENV_MJPYTHON)
     if not mjpython.exists():
         raise SystemExit(f"未找到 mjpython: {mjpython}")
-    os.environ["ROBOTERA_MJPYTHON"] = "1"
+    os.environ["MUJOLAB_MJPYTHON"] = "1"
     os.execv(str(mjpython), [str(mjpython), "-m", "studio.sim.motion_player", *argv])
 
 

@@ -1,6 +1,6 @@
 """Hand retargeting unit tests (no camera, no GUI).
 
-Covers the Feishu ch.6 contract: joint-angle mapping for the three supported
+Covers the 3D hand-retargeting contract: joint-angle mapping for the three supported
 hands, jnt_range legality, DIP coupling, exponential smoothing, calibration and
 the "no camera -> simulated gesture" fallback.
 """

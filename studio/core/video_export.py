@@ -48,8 +48,20 @@ def make_export_filename(prefix: str, suffix: str = ".mp4") -> str:
 
 def resolve_export_path(filename: str, exports_dir: Path | None = None) -> Path:
     root = ensure_dir(Path(exports_dir) if exports_dir else EXPORTS_DIR).resolve()
-    clean = Path(filename).name
-    if not clean or clean in (".", ".."):
+    raw = str(filename or "")
+    if (
+        not raw
+        or raw.startswith(".")
+        or "\x00" in raw
+        or "/" in raw
+        or "\\" in raw
+        or ".." in raw
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in raw)
+        or any(ch in raw for ch in ";|&$`()<>\"'*?")
+    ):
+        raise ValueError("无效的导出文件名")
+    clean = Path(raw).name
+    if not clean or clean in (".", "..") or clean.startswith(".") or clean != raw.strip():
         raise ValueError("无效的导出文件名")
     target = (root / clean).resolve()
     if target.parent != root:

@@ -1,6 +1,6 @@
-"""MediaPipe Hands 3D world landmarks -> dexterous-hand joint angles (Feishu Wiki ch.6).
+"""MediaPipe Hands 3D world landmarks -> dexterous-hand joint angles.
 
-Design rules (all of them come from the ch.6 spec):
+Design rules:
 
 * **3D world-landmark space & joint-angle space, never 2D chord-length space.**
   Features are extracted strictly in the wrist-anchored orthonormal local frame
@@ -260,8 +260,12 @@ class HandRetargeter:
         self.layout = layout or load_hand_layout(model_id)
         self.model_id = model_id
         self.side = side or self.layout.side
+        # mcp0 stores a *delta* added onto slot.neutral_frac in norm_to_joints,
+        # so its neutral smoothed value must be 0.0 (not neutral_frac, which
+        # previously double-added neutral_frac and jammed adjacent fingers together).
         self._smoothed: dict[str, float] = {
-            axis: slot.neutral_frac for axis, slot in self.layout.slots.items()
+            axis: (0.0 if axis.endswith(".mcp0") else 0.0)
+            for axis in self.layout.slots
         }
         min_cutoff, beta = self._filter_params()
         self._filters: dict[str, OneEuroFilter] = {
@@ -346,13 +350,14 @@ class HandRetargeter:
             norm[f"{finger}.pip"] = clamp(pip_norm * scale, 0.0, 1.0)
             # DIP coupling: identical travel percentage as pip
             norm[f"{finger}.dip"] = norm[f"{finger}.pip"]
-            # abduction: relative to middle finger, anchored on 0 rad neutral
+            # abduction: relative to middle finger, converted to realistic radians
             spread = (feat.spread_deg[finger] - self.calib["spread_base"][finger]) * self._symmetry
             abduct = spread / max(cfg.spread_max_deg, 1e-6)
             norm[f"{finger}.mcp0"] = clamp(abduct * -SPREAD_SIGN, -1.0, 1.0)
 
         opp_delta = feat.thumb_opposition - float(self.calib["thumb_opposition_base"])
-        norm["thumb.mcp0"] = clamp(-opp_delta, -1.0, 1.0)
+        # Positive opposition drives thumb.mcp0 forward across the palm (+q on XHand [0..1.57])
+        norm["thumb.mcp0"] = clamp(opp_delta, 0.0, 1.0)
         norm["thumb.mcp1"] = _norm_between(feat.thumb_mcp1_deg, cfg.thumb_mcp1_max_deg,
                                            self.calib["thumb_mcp1_base"])
         norm["thumb.pip"] = _norm_between(feat.thumb_pip_deg, cfg.thumb_pip_max_deg,
@@ -361,8 +366,9 @@ class HandRetargeter:
         return norm
 
     def norm_to_joints(self, norm: dict[str, float]) -> dict[str, float]:
-        """Turn canonical 0..1 positions into absolute joint angles (rad)."""
+        """Turn canonical positions into collision-free absolute joint angles (rad)."""
         out: dict[str, float] = {}
+        is_xhand = "xhand" in self.model_id.lower()
         for axis in CANONICAL_AXES:
             slot = self.layout.slots.get(axis)
             if slot is None:
@@ -370,11 +376,48 @@ class HandRetargeter:
             frac = norm.get(axis)
             if frac is None:
                 out[axis] = slot.from_norm(slot.neutral_frac)
+            elif axis == "thumb.mcp0":
+                neutral = slot.neutral_frac
+                if neutral <= 0.12:
+                    # Unilateral opposition joint (e.g. XHand [0..1.57]): map [0,1] -> [0, 0.72*hi]
+                    # (~1.13 rad max keeps thumb opposing squarely toward index fingertip)
+                    out[axis] = slot.from_norm(neutral + clamp(float(frac), 0.0, 1.0) * (1.0 - neutral) * 0.72)
+                else:
+                    out[axis] = slot.from_norm(neutral + clamp(float(frac), -0.5, 0.5))
             elif axis.endswith(".mcp0"):
-                out[axis] = slot.from_norm(slot.neutral_frac + float(frac))
+                if is_xhand:
+                    # Scale spread to realistic anatomical radians (±0.28 rad) around 0 rad
+                    # instead of slamming into full mechanical stops (±0.96 rad)
+                    raw_rad = float(frac) * 0.28
+                    out[axis] = _safe_clip(raw_rad, slot.lo, slot.hi)
+                else:
+                    out[axis] = slot.from_norm(slot.neutral_frac + float(frac) * 0.45)
             else:
                 neutral = slot.neutral_frac
                 out[axis] = slot.from_norm(neutral + max(float(frac), 0.0) * (1.0 - neutral))
+
+        # Enforce strict collision-free inter-finger abduction envelopes on XHand1 Pro-U
+        # On both left and right XHand1 Pro-U, +q moves any finger toward the thumb and
+        # -q moves it toward the pinky; monotonic ordering prevents any two adjacent
+        # fingers from tilting into each other regardless of webcam noise or calibration.
+        if is_xhand:
+            safe_env = {
+                "index.mcp0": (0.02, 0.34),
+                "mid.mcp0": (-0.06, 0.03),
+                "ring.mcp0": (-0.18, -0.02),
+                "pinky.mcp0": (-0.32, -0.06),
+            }
+            for ax, (lo_s, hi_s) in safe_env.items():
+                if ax in out and ax in self.layout.slots:
+                    slot = self.layout.slots[ax]
+                    out[ax] = _safe_clip(clamp(out[ax], lo_s, hi_s), slot.lo, slot.hi)
+            # Pairwise separation invariant: index >= mid + 0.03 >= ring + 0.06 >= pinky + 0.09
+            order = ("index.mcp0", "mid.mcp0", "ring.mcp0", "pinky.mcp0")
+            for a_k, b_k in zip(order, order[1:]):
+                if a_k in out and b_k in out:
+                    if out[b_k] > out[a_k] - 0.03:
+                        slot_b = self.layout.slots[b_k]
+                        out[b_k] = _safe_clip(out[a_k] - 0.03, slot_b.lo, slot_b.hi)
         return out
 
     def _filter_params(self) -> tuple[float, float]:
@@ -418,16 +461,11 @@ class HandRetargeter:
         return joints
 
     def qpos_from_norm(self) -> np.ndarray:
-        qpos = np.zeros(self.layout.nq, dtype=float)
+        qpos = np.asarray(self.layout.model.qpos0, dtype=float).copy()
+        joints = self.norm_to_joints(self._smoothed)
         for axis, slot in self.layout.slots.items():
-            frac = self._smoothed.get(axis, slot.neutral_frac)
-            if axis.endswith(".mcp0"):
-                qpos[slot.qpos_adr] = _safe_clip(slot.from_norm(slot.neutral_frac + frac), slot.lo, slot.hi)
-            else:
-                neutral = slot.neutral_frac
-                qpos[slot.qpos_adr] = _safe_clip(
-                    slot.from_norm(neutral + max(frac, 0.0) * (1.0 - neutral)), slot.lo, slot.hi
-                )
+            val = joints.get(axis, slot.from_norm(slot.neutral_frac))
+            qpos[slot.qpos_adr] = _safe_clip(val, slot.lo, slot.hi)
         return qpos
 
     def state(self) -> dict[str, Any]:

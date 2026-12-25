@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-DEFAULT_VISUAL_PRESET = "studio_dark"
+DEFAULT_VISUAL_PRESET = "gallery_light"
 DEFAULT_COLOR_SCHEME = "star_titanium"
 DEFAULT_CAMERA_MODE = "static"
 
@@ -65,45 +65,45 @@ VISUAL_PRESETS: dict[str, dict[str, Any]] = {
     },
     "gallery_light": {
         "id": "gallery_light",
-        "label": "暖白美术馆展厅",
-        "description": "柔和暖白微反光极简地面 + 暖白浅灰背景 + 摄影棚柔光箱三点布光",
-        "floor_rgba": (0.91, 0.895, 0.87, 1.0),
-        "floor_tex_rgb": (250, 249, 247),
-        "floor_reflectance": 0.14,
-        "floor_specular": 0.34,
-        "floor_shininess": 0.52,
-        "sky_top": (244, 242, 238),
-        "sky_horizon": (231, 228, 223),
-        "sky_bottom": (212, 208, 202),
-        "fog_rgba": (0.905, 0.892, 0.872, 1.0),
-        "fog_start": 6.0,
-        "fog_end": 18.0,
-        "headlight_ambient": (0.26, 0.26, 0.26),
-        "headlight_diffuse": (0.36, 0.36, 0.36),
-        "headlight_specular": (0.14, 0.14, 0.14),
+        "label": "日光白棚工作室",
+        "description": "纯净瓷白棚拍无缝影棚 + 冷白柔和日光背景 + 摄影棚三点柔光箱",
+        "floor_rgba": (0.945, 0.950, 0.962, 1.0),
+        "floor_tex_rgb": (246, 248, 252),
+        "floor_reflectance": 0.09,
+        "floor_specular": 0.28,
+        "floor_shininess": 0.48,
+        "sky_top": (247, 249, 252),
+        "sky_horizon": (236, 240, 247),
+        "sky_bottom": (228, 233, 242),
+        "fog_rgba": (0.925, 0.938, 0.958, 1.0),
+        "fog_start": 7.0,
+        "fog_end": 20.0,
+        "headlight_ambient": (0.30, 0.305, 0.315),
+        "headlight_diffuse": (0.38, 0.385, 0.395),
+        "headlight_specular": (0.14, 0.145, 0.155),
         "lights": (
             {
                 "name": "key_softbox",
                 "dir": (-0.42, 0.40, -0.81),
-                "diffuse": (0.98, 0.97, 0.94),
-                "specular": (0.56, 0.54, 0.50),
-                "ambient": (0.06, 0.06, 0.06),
+                "diffuse": (0.98, 0.985, 0.995),
+                "specular": (0.58, 0.59, 0.61),
+                "ambient": (0.07, 0.07, 0.075),
                 "castshadow": 1,
             },
             {
                 "name": "rim_cool",
                 "dir": (0.56, -0.60, -0.45),
-                "diffuse": (0.76, 0.84, 0.96),
-                "specular": (0.42, 0.48, 0.58),
-                "ambient": (0.02, 0.02, 0.02),
+                "diffuse": (0.78, 0.85, 0.96),
+                "specular": (0.44, 0.50, 0.60),
+                "ambient": (0.025, 0.028, 0.032),
                 "castshadow": 0,
             },
             {
-                "name": "fill_warm",
+                "name": "fill_softbox",
                 "dir": (0.64, 0.52, -0.48),
-                "diffuse": (0.54, 0.52, 0.50),
-                "specular": (0.18, 0.18, 0.18),
-                "ambient": (0.04, 0.04, 0.04),
+                "diffuse": (0.58, 0.59, 0.62),
+                "specular": (0.20, 0.20, 0.22),
+                "ambient": (0.045, 0.046, 0.050),
                 "castshadow": 0,
             },
         ),
@@ -566,15 +566,15 @@ def classify_robot_geom(model: Any, geom_id: int, orig_rgba: np.ndarray | None =
     mat_id = int(model.geom_matid[geom_id])
     mname = (mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_MATERIAL, mat_id) or "").lower() if mat_id >= 0 else ""
 
+    if mname in ("xhand_pad", "xhand_joint", "black", "dark", "metal", "gray", "grey", "gunmetal", "carbon"):
+        return "joint"
+    if mname in ("xhand_shell", "white", "off_white", "light_gray", "shell", "ceramic"):
+        return "shell"
+
     if orig_rgba is not None:
         rgb = np.asarray(orig_rgba[:3], dtype=float)
         if float(rgb.max() - rgb.min()) > 0.30:
             return "accent"
-
-    if mname in ("black", "dark", "metal", "gray", "grey", "gunmetal", "carbon"):
-        return "joint"
-    if mname in ("white", "off_white", "light_gray", "shell", "ceramic"):
-        return "shell"
 
     joined = f"{gname} {bname} {mname}"
     if any(tok in joined for tok in ("joint", "motor", "actuator", "cylinder", "servo", "shaft", "bearing")):
@@ -696,8 +696,8 @@ def load_model_with_studio_skybox(xml_path: str | Any) -> Any:
         tex = spec.add_texture()
         tex.type = mujoco.mjtTexture.mjTEXTURE_SKYBOX
         tex.builtin = mujoco.mjtBuiltin.mjBUILTIN_GRADIENT
-        tex.rgb1 = [0.06, 0.08, 0.14]
-        tex.rgb2 = [0.04, 0.05, 0.09]
+        tex.rgb1 = [0.95, 0.96, 0.98]
+        tex.rgb2 = [0.90, 0.92, 0.95]
         tex.width = 128
         tex.height = 768
         compiled = spec.compile()
@@ -722,7 +722,7 @@ def _lowest_scene_z(scene: Any) -> float:
     lowest = math.inf
     for i in range(int(scene.ngeom)):
         g = scene.geoms[i]
-        if int(g.type) == 0:
+        if int(g.type) == 0 or float(g.pos[2]) < -2.0:
             continue
         rbound = float(getattr(g, "modelrbound", 0.0) or 0.0)
         z = float(g.pos[2]) - max(rbound, float(np.max(g.size)) * 0.5)
@@ -842,6 +842,9 @@ def resolve_tracking_target(model: Any, data: Any, fallback_center: np.ndarray) 
     for j in range(int(model.njnt)):
         if int(model.jnt_type[j]) == int(mujoco.mjtJoint.mjJNT_FREE):
             bid = int(model.jnt_bodyid[j])
+            bname = (mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, bid) or "").lower()
+            if bname.startswith("ball_proj_") or bname.startswith("obstacle_ramp_"):
+                continue
             pos = np.asarray(data.xpos[bid], dtype=float)
             if np.all(np.isfinite(pos)):
                 return pos.copy()

@@ -1,0 +1,72 @@
+{
+  "policy_id": "l7_walk_v3",
+  "model_id": "robotera_l7",
+  "cmd_vel": {
+    "vx": 0.5,
+    "vy": 0.0,
+    "yaw_rate": 0.0
+  },
+  "unperturbed": {
+    "survived_sec": 6.0,
+    "target_sec": 6.0,
+    "survived_full": true,
+    "fell": false,
+    "mean_tilt_deg": 8.65,
+    "max_tilt_deg": 11.87,
+    "mean_base_z": 0.8777,
+    "mean_v_fwd": 0.6216,
+    "max_foot_h_m": 0.1246,
+    "mean_vel_err_mps": 0.1832,
+    "mean_torque_rms_nm": 38.06
+  },
+  "max_survived_push_n": 180.0,
+  "push_sweep": [
+    {
+      "force_n": 40.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 60.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 80.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 100.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 120.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 150.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 180.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    }
+  ],
+  "mp4": {
+    "ok": true,
+    "path": "exports/l7_walk_v3_allterrain_1080p.mp4",
+    "filename": "l7_walk_v3_allterrain_1080p.mp4"
+  }
+}

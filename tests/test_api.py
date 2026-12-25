@@ -176,7 +176,7 @@ def test_motion_extract_preview_delete(client: TestClient, tmp_motions: Path) ->
 def test_static_placeholder_page(client: TestClient) -> None:
     res = client.get("/")
     assert res.status_code == 200
-    assert "Robotera MuJoCo Console" in res.text
+    assert "MujoLab" in res.text
 
 
 # --------------------------------------------------------------------------
@@ -296,7 +296,7 @@ def test_hand_cameras_endpoint(client: TestClient, monkeypatch: pytest.MonkeyPat
 
     fake = [
         ht.CameraDevice(0, "MacBook Pro相机", "MacBook Pro相机", "uid-mac", ht.BUILTIN_WIDE_TYPE, "builtin"),
-        ht.CameraDevice(1, "“Leo”的相机", "iPhone18,1", "uid-phone", ht.EXTERNAL_TYPE, "continuity"),
+        ht.CameraDevice(1, "Demo iPhone 相机", "iPhone-Continuity", "uid-phone", ht.EXTERNAL_TYPE, "continuity"),
     ]
     monkeypatch.setattr(ht, "list_cameras", lambda include_continuity=True: list(fake))
     body = client.get("/api/hand/cameras").json()

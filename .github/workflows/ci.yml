@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js (Frontend build)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Python dependencies (headless)
+        run: |
+          python -m pip install --upgrade pip
+          pip install mujoco==4.0.1 numpy==1.26.4 scipy==1.17.1 fastapi==0.167.0 \
+            "uvicorn[standard]==0.56.0" python-multipart==0.0.34 pillow==13.0.0 trimesh==5.2.4 \
+            websockets==17.4 glfw==2.11.1 mink==1.4.0 "qpsolvers[daqp]==4.13.0" \
+            daqp==0.12.0 onnxruntime==1.32.0 opencv-python-headless==4.11.0.86 \
+            pyyaml pytest==9.2.0 httpx==0.29.0
+          pip install --no-deps -e .
+
+      - name: Typecheck and build frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run typecheck
+          npm --prefix frontend run build
+
+      - name: Check Python dependency consistency and syntax
+        run: |
+          python -m pip check
+          python -m compileall -q studio scripts app rl_lab
+
+      - name: Smoke test bootstrap check, CLI entrypoint, and 31-tool MCP server
+        run: |
+          python -c "import json, subprocess, sys; p = subprocess.run([sys.executable, 'scripts/bootstrap.py', '--check', '--json'], capture_output=True, text=True, check=True); data = json.loads(p.stdout); assert data['ok'] is True"
+          mujolab --help
+          python -m studio.agent.mcp_server --list-tools | python -c "import json, sys; tools = json.load(sys.stdin); assert len(tools) == 31, f'Expected 31 MCP tools, got {len(tools)}'"
+
+      - name: Zero-mesh cold-start smoke test (SimStudio fallback to mujolab_sandbox_biped)
+        env:
+          MUJOCO_GL: osmesa
+        run: |
+          python -c "from pathlib import Path; import numpy as np; from studio.sim.engine import SimStudio; assert not list(Path('models/robotera/l7').rglob('*.stl')), 'Expected zero-mesh fresh checkout'; s = SimStudio(model_id='robotera_l7'); assert s.model_id == 'mujolab_sandbox_biped', s.model_id; assert s.using_builtin_fallback is True; assert s.requested_model_id == 'robotera_l7'; m = s.step(10); assert m['finite'] is True and np.all(np.isfinite(s.data.qpos)) and np.all(np.isfinite(s.data.qvel)); s.close()"
+
+      - name: Run unit tests (asset-independent & packaging gate)
+        env:
+          MUJOCO_GL: osmesa
+        run: |
+          python -m pytest \
+            tests/test_cold_start_and_packaging.py \
+            tests/test_acp_client.py \
+            tests/test_terminal_pty.py \
+            tests/test_cli_agent_bridge.py \
+            tests/test_compute_backends.py \
+            tests/test_audit_regressions.py \
+            tests/test_env_manager.py \
+            tests/test_desktop_app.py \
+            tests/test_hand_camera.py \
+            -q -p no:cacheprovider
+
+  cross-platform-smoke:
+    name: Cross-platform smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify zero-dependency stdlib bootstrap check
+        run: |
+          python -c "import json, subprocess, sys; p = subprocess.run([sys.executable, 'scripts/bootstrap.py', '--check', '--json'], capture_output=True, text=True, encoding='utf-8', check=True); data = json.loads(p.stdout); assert data['ok'] is True, data"
+
+      - name: Install core dependencies and editable package
+        run: |
+          python -m pip install --upgrade pip
+          pip install mujoco numpy scipy fastapi uvicorn python-multipart pillow pyyaml trimesh websockets onnxruntime
+          pip install --no-deps -e .
+
+      - name: Verify mujolab CLI and 31-tool MCP server
+        run: |
+          mujolab --help
+          python -m studio.cli --help
+          python -c "import json, subprocess, sys; p = subprocess.run([sys.executable, '-m', 'studio.agent.mcp_server', '--list-tools'], capture_output=True, text=True, encoding='utf-8', check=True); tools = json.loads(p.stdout); assert len(tools) == 31, f'Expected 31 MCP tools, got {len(tools)}'"

@@ -1,5 +1,6 @@
 # Virtual environments & build/cache artifacts
 .venv/
+frontend/node_modules/
 __pycache__/
 *.py[cod]
 *$py.class
@@ -8,12 +9,13 @@ __pycache__/
 build/
 dist/
 
-# Runtime logs, generated intermediates, exports & native macOS bundle
+# Runtime logs, generated intermediates, scratch work, exports & native macOS bundle
 logs/
+work/
+*.log
 generated/
 exports/
 *.app/
-Robotera 仿真实验室.app/
 MUJOCO_LOG.TXT
 motions/_uploads/
 policies/_uploads/
@@ -38,8 +40,12 @@ models/**/*.png
 
 # Secrets & local configuration
 .env*
+!.env.example
 *.key
 *.pem
 *api_key*
 *secret*
 llm_config.json
+
+# Local-only project story (desensitized portfolio notes)
+PROJECT_STORY.md

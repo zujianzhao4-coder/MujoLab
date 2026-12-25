@@ -45,7 +45,7 @@ def _devices() -> list[CameraDevice]:
         CameraDevice(index=1, name="Studio Display摄像头",
                      model_id="UVC Camera VendorID_1452 ProductID_4372",
                      unique_id="uid-uvc", device_type=ht.BUILTIN_WIDE_TYPE, kind="external"),
-        CameraDevice(index=2, name="“Leo”的相机", model_id="iPhone18,1",
+        CameraDevice(index=2, name="Demo iPhone 相机", model_id="iPhone-Continuity",
                      unique_id="uid-iphone", device_type=ht.EXTERNAL_TYPE, kind="continuity"),
     ]
 
@@ -379,8 +379,8 @@ def test_list_cameras_classifies_continuity_without_opening(
         _FakeAVDevice("MacBook Pro相机", "MacBook Pro相机", "uid-mac", ht.BUILTIN_WIDE_TYPE),
         _FakeAVDevice("Studio Display摄像头", "UVC Camera VendorID_1452", "uid-uvc",
                       ht.BUILTIN_WIDE_TYPE),
-        _FakeAVDevice("“Leo”的相机", "iPhone18,1", "uid-iphone", ht.EXTERNAL_TYPE),
-        _FakeAVDevice("“Leo”的桌上视角相机", "iPhone18,1", "uid-desk", ht.DESKVIEW_TYPE),
+        _FakeAVDevice("Demo iPhone 相机", "iPhone-Continuity", "uid-iphone", ht.EXTERNAL_TYPE),
+        _FakeAVDevice("Demo iPhone 桌上视角相机", "iPhone-Continuity", "uid-desk", ht.DESKVIEW_TYPE),
     ])
     monkeypatch.setattr(ht, "_device_class", lambda: fake)
     devices = list_cameras()

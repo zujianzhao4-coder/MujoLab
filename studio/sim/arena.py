@@ -88,7 +88,7 @@ def _draw_hud_text(
     cv2.putText(bgr, safe, (x, max(16, pad_h - 16)), cv2.FONT_HERSHEY_SIMPLEX, cv_scale, color_bgr, 1, cv2.LINE_AA)
     return bgr
 
-from studio.core.config import EXPORTS_DIR, MOTIONS_DIR
+from studio.core.config import EXPORTS_DIR, MOTIONS_DIR, finite_float
 from studio.core.registry import MODEL_BY_ID
 from studio.core.render import OffscreenRenderer, encode_jpeg_b64, resolve_aspect_size
 from studio.core.studio_look import StudioLookConfig, apply_model_look, compute_studio_camera
@@ -263,15 +263,18 @@ class MultiRobotArena:
             if (sibling_dir / "metadata.json").is_file():
                 st.play_motion(sibling_id, speed=self.speed, loop=self.loop)
                 continue
-            # Cross-model semantic keyframe mapping
+            # Cross-model semantic keyframe mapping with true per-segment durations
             keyframes: list[dict[str, Any]] = []
+            prev_t = 0.0
             for idx in sample_idx:
                 t_val = float(idx) / max(float(qpos.shape[0] - 1), 1.0) * max(duration, 0.5)
+                seg_dur = max(0.04, t_val - prev_t) if keyframes else max(0.04, max(duration, 0.5) / max(len(sample_idx), 1))
+                prev_t = t_val
                 joints_map: dict[str, float] = {}
                 for (side, role), curve in role_curves.items():
                     key = f"{side}_{role}" if side else role
                     joints_map[key] = float(curve[idx])
-                keyframes.append({"t": round(t_val, 4), "joints": joints_map})
+                keyframes.append({"t": round(t_val, 4), "duration": round(seg_dur, 4), "joints": joints_map})
             st.play_keyframes(keyframes, label=src_name, loop=self.loop, speed=self.speed)
 
     def start(
@@ -664,20 +667,21 @@ class MultiRobotArena:
         material_override: bool | None = None,
     ) -> dict[str, Any]:
         with self._export_lock:
-            with self.lock:
-                self.recording = True
-                if not self._studios:
-                    self._ensure_studios(self.models)
-                    self._apply_action_to_all()
-                exp_look = self.look.copy().update(
-                    visual_preset=visual_preset,
-                    color_scheme=color_scheme,
-                    material_override=material_override,
-                    camera_mode=camera_mode,
-                )
+            exporter: VideoExporter | None = None
             try:
-                fps_val = max(5.0, min(float(fps), 60.0))
-                dur = max(0.5, min(float(duration_sec), 30.0))
+                with self.lock:
+                    self.recording = True
+                    if not self._studios:
+                        self._ensure_studios(self.models)
+                        self._apply_action_to_all()
+                    exp_look = self.look.copy().update(
+                        visual_preset=visual_preset,
+                        color_scheme=color_scheme,
+                        material_override=material_override,
+                        camera_mode=camera_mode,
+                    )
+                fps_val = finite_float(fps, "fps", lo=5.0, hi=60.0)
+                dur = finite_float(duration_sec, "duration_sec", lo=0.5, hi=30.0)
                 n_frames = max(2, int(round(dur * fps_val)))
                 dt = 1.0 / fps_val
                 exporter = VideoExporter(
@@ -694,12 +698,18 @@ class MultiRobotArena:
                     )
                     exporter.write_frame(rgb)
                 res = exporter.close()
+                exporter = None
                 if reveal_finder:
-                    reveal_in_finder(exporter.path)
+                    reveal_in_finder(res.path)
                 out = res.as_dict()
                 out.update({"aspect_ratio": aspect_ratio or "grid", **exp_look.as_dict()})
                 return out
             finally:
+                if exporter is not None:
+                    try:
+                        exporter.close()
+                    except Exception:
+                        pass
                 with self.lock:
                     self.recording = False
                     for st in self._studios.values():

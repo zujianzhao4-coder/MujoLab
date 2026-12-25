@@ -3,7 +3,7 @@
   "name": "闪身步（原版视频）",
   "model_id": "robotera_l7",
   "model_path": "models/robotera/l7/l7_29dof_neck_fixed.xml",
-  "source_video": "examples/shanshenbu_original.mp4",
+  "source_video": "shanshenbu_original.mp4",
   "source_fps": 60.0,
   "target_fps": 30.0,
   "frame_count": 3584,
@@ -71,7 +71,7 @@
     "waist_roll": "waist_roll_joint"
   },
   "playback_mode": "kinematic",
-  "created_at": "2026-12-14T17:04:09+08:00",
+  "created_at": "2026-12-16T18:57:22+08:00",
   "keyframes": [
     0,
     717,
@@ -92,37 +92,39 @@
     "nq": 36,
     "duration": 7.166,
     "finite": true,
-    "qpos_min": -1.3499094753846013,
-    "qpos_max": 1.218923589186354,
+    "qpos_min": -1.533311600898345,
+    "qpos_max": 1.22,
     "root_start": [
-      0.0006,
-      0.0003,
-      0.9167
+      -0.0005,
+      -0.0003,
+      1.0001
     ],
     "root_end": [
-      0.1957,
-      0.0013,
-      0.9199
+      0.2115,
+      0.0055,
+      0.999
     ],
-    "ground_clearance_min": -4.718447854656915e-16,
+    "ground_clearance_min": -5.551115123125783e-16,
     "joint_peak_abs": {
-      "left_hip_roll_joint": 0.6176,
-      "left_hip_yaw_joint": 0.2936,
-      "left_hip_pitch_joint": 0.2779,
-      "left_knee_joint": 0.2405,
-      "left_ankle_pitch_joint": 0.1283,
-      "left_ankle_roll_joint": 0.0474,
-      "right_hip_roll_joint": 0.6674,
-      "right_hip_yaw_joint": 0.2988,
-      "right_hip_pitch_joint": 0.4273,
-      "right_knee_joint": 0.256,
-      "right_ankle_pitch_joint": 0.1553,
-      "right_ankle_roll_joint": 0.0973
+      "left_hip_roll_joint": 0.463,
+      "left_hip_yaw_joint": 0.0683,
+      "left_hip_pitch_joint": 0.3999,
+      "left_knee_joint": 0.7988,
+      "left_ankle_pitch_joint": 0.5984,
+      "left_ankle_roll_joint": 0.31,
+      "right_hip_roll_joint": 0.3759,
+      "right_hip_yaw_joint": 0.0566,
+      "right_hip_pitch_joint": 0.5269,
+      "right_knee_joint": 0.7339,
+      "right_ankle_pitch_joint": 0.3806,
+      "right_ankle_roll_joint": 0.31
     }
   },
-  "source_url": "https://www.youtube.com/watch?v=nW9MFuXlhmc",
-  "trim_range": "[00:02.45, 00:09.65]",
-  "display_name": "闪身步（原版视频）",
+  "pose_backend": "mediapipe_heavy",
+  "backend_note": "",
   "ik_backend": "mink",
-  "mean_joint_err": 0.0077
+  "mean_joint_err": 0.02654,
+  "foot_skating_mm_s": 135.39,
+  "limit_hit_rate": 0.0086,
+  "has_skeleton": true
 }

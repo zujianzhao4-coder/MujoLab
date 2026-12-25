@@ -1,0 +1,130 @@
+{
+  "policy_id": "l7_shanshenbu_v5",
+  "model_id": "robotera_l7",
+  "task": "shanshenbu",
+  "cmd_vel": {
+    "vx": 0.0,
+    "vy": 0.0,
+    "yaw_rate": 0.0
+  },
+  "unperturbed": {
+    "survived_sec": 7.16,
+    "target_sec": 7.16,
+    "completion_pct": 100.0,
+    "survived_full": true,
+    "fell": false,
+    "lower_joint_rmse_rad": 0.0743,
+    "lower_joint_rmse_deg": 4.26,
+    "upper_joint_rmse_rad": 0.09,
+    "upper_joint_rmse_deg": 5.16,
+    "mean_tilt_deg": 2.86,
+    "max_tilt_deg": 11.75,
+    "mean_base_z": 0.9893,
+    "mean_vel_err_mps": 0.2072,
+    "v_lat_range_mps": [
+      -0.69,
+      0.266
+    ],
+    "mean_foot_skating_mm_s": 99.65,
+    "mean_torque_rms_nm": 12.87
+  },
+  "motion_fidelity": {
+    "pelvis_lat_travel_m": 0.5714,
+    "ref_pelvis_lat_travel_m": 0.5252,
+    "lat_travel_ratio_pct": 108.8,
+    "pelvis_crouch_m": 0.0761,
+    "ref_pelvis_crouch_m": 0.1181,
+    "crouch_ratio_pct": 64.4,
+    "right_foot_max_lift_m": 0.1119,
+    "ref_right_foot_max_lift_m": 0.1206,
+    "foot_lift_ratio_pct": 92.8,
+    "lower_span_ratio_pct": 80.4,
+    "upper_span_ratio_pct": 92.1,
+    "worst_joints": [
+      {
+        "joint": "left_ankle_pitch_joint",
+        "ref_span_rad": 0.385,
+        "actual_span_rad": 0.22,
+        "ratio_pct": 57.2
+      },
+      {
+        "joint": "left_hip_pitch_joint",
+        "ref_span_rad": 0.646,
+        "actual_span_rad": 0.377,
+        "ratio_pct": 58.4
+      },
+      {
+        "joint": "left_ankle_roll_joint",
+        "ref_span_rad": 0.396,
+        "actual_span_rad": 0.26,
+        "ratio_pct": 65.7
+      },
+      {
+        "joint": "left_hip_roll_joint",
+        "ref_span_rad": 0.494,
+        "actual_span_rad": 0.33,
+        "ratio_pct": 66.9
+      },
+      {
+        "joint": "left_wrist_roll_joint",
+        "ref_span_rad": 2.108,
+        "actual_span_rad": 1.453,
+        "ratio_pct": 68.9
+      }
+    ],
+    "pass_verdict": "PASS"
+  },
+  "max_survived_push_n": 120.0,
+  "push_sweep": [
+    {
+      "force_n": 40.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 60.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 80.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 100.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 120.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    }
+  ],
+  "mp4": {
+    "ok": true,
+    "path": "exports/l7_shanshenbu_v5_zeroskate_1080p.mp4",
+    "filename": "l7_shanshenbu_v5_zeroskate_1080p.mp4",
+    "frames": 172,
+    "fps": 24.0,
+    "duration_sec": 7.167,
+    "size_bytes": 4896296,
+    "width": 1920,
+    "height": 1080,
+    "aspect_ratio": "16:9",
+    "visual_preset": "gallery_light",
+    "visual_preset_label": "日光白棚工作室",
+    "material_override": true,
+    "color_scheme": "star_titanium",
+    "color_scheme_label": "星动极简白钛",
+    "camera_mode": "tracking",
+    "camera_mode_label": "自动跟踪 (Tracking)"
+  },
+  "contact_sheet": "rl_lab/outputs/l7_shanshenbu_v5/contact_sheet.png"
+}

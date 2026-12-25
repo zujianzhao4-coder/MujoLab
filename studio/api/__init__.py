@@ -1,4 +1,4 @@
-"""FastAPI backend package for Robotera MuJoCo Studio."""
+"""FastAPI backend package for MujoLab."""
 
 from .server import NO_STORE_HEADERS, app, create_app, new_asset_version, versioned_assets
 from .state import STATE, AppState

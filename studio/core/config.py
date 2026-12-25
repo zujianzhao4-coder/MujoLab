@@ -7,6 +7,7 @@ package can be moved without edits. No absolute user paths are hard-coded.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import sys
 from dataclasses import dataclass, field
@@ -28,13 +29,34 @@ POLICIES_DIR: Path = ROOT_DIR / "policies"
 WEB_DIR: Path = ROOT_DIR / "web"
 TESTS_DIR: Path = ROOT_DIR / "tests"
 ASSETS_DIR: Path = ROOT_DIR / "assets"
-VENV_PYTHON: Path = ROOT_DIR / ".venv/bin/python"
-VENV_MJPYTHON: Path = ROOT_DIR / ".venv/bin/mjpython"
+def venv_bin_dir(root_dir: Path | None = None) -> Path:
+    """Return the platform-appropriate ``.venv`` executable directory."""
+    if root_dir is None:
+        root = ROOT_DIR
+    else:
+        root = root_dir.resolve() if isinstance(root_dir, Path) else Path(root_dir).resolve()
+    return root / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+
+
+def venv_python_path(root_dir: Path | None = None) -> Path:
+    """Return the platform-appropriate Python executable inside ``.venv``."""
+    exe = "python.exe" if os.name == "nt" else "python"
+    return venv_bin_dir(root_dir) / exe
+
+
+def venv_mjpython_path(root_dir: Path | None = None) -> Path:
+    """Return the platform-appropriate ``mjpython`` executable inside ``.venv``."""
+    exe = "mjpython.exe" if os.name == "nt" else "mjpython"
+    return venv_bin_dir(root_dir) / exe
+
+
+VENV_PYTHON: Path = venv_python_path(ROOT_DIR)
+VENV_MJPYTHON: Path = venv_mjpython_path(ROOT_DIR)
 
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-LOG = logging.getLogger("robotera")
+LOG = logging.getLogger("mujolab")
 
 
 class MediaPipeUnavailable(RuntimeError):
@@ -42,8 +64,8 @@ class MediaPipeUnavailable(RuntimeError):
 
 
 MP_INSTALL_HINT = (
-    "MediaPipe 的 solutions API 不可用。请确认：\n"
-    "  1) 已在项目虚拟环境安装兼容版本：.venv/bin/python -m pip install 'mediapipe==0.10.21'\n"
+    "MediaPipe 的 solutions API 不可用（属于可选 [vision] 扩展，核心 MuJoCo 仿真可无此依赖运行）。请确认：\n"
+    "  1) 已在项目虚拟环境安装视觉扩展：pip install -e '.[vision]' 或 pip install 'mediapipe==0.10.21'\n"
     "  2) 不要使用 mediapipe>=0.10.30 或 1.x（这些版本已移除 mp.solutions.hands / mp.solutions.pose）；\n"
     "  3) mediapipe 0.10.15~0.10.21 依赖 numpy<2，安装器会自动把 numpy 降到 1.26.x（MuJoCo 4.0.1 兼容）。\n"
     f"当前解释器：{sys.executable}"
@@ -76,7 +98,43 @@ def require_solutions(submodule: str) -> Any:
 
 
 def clamp(value: float, lo: float, hi: float) -> float:
-    return float(lo) if value < lo else float(hi) if value > hi else float(value)
+    v = float(value)
+    if math.isnan(v):
+        return float(lo) if 0.0 < lo else float(hi) if 0.0 > hi else 0.0
+    return float(lo) if v < lo else float(hi) if v > hi else v
+
+
+def finite_float(
+    value: Any,
+    name: str = "value",
+    lo: float | None = None,
+    hi: float | None = None,
+) -> float:
+    """Strictly parse a finite float (rejecting NaN/Inf/bool/garbage) and optionally clamp."""
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{name} 必须是有限数值")
+    try:
+        v = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} 必须是有效数值") from exc
+    if not math.isfinite(v):
+        raise ValueError(f"{name} 必须是有限数值，不能为 NaN 或 Inf")
+    if lo is not None and v < lo:
+        v = float(lo)
+    if hi is not None and v > hi:
+        v = float(hi)
+    return float(v)
+
+
+def safe_float(value: Any, default: float = 0.0, ndigits: int | None = None) -> float:
+    """Convert to a JSON-compliant finite float, falling back to ``default`` on NaN/Inf."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        v = float(default)
+    if not math.isfinite(v):
+        v = float(default)
+    return round(v, ndigits) if ndigits is not None else v
 
 
 def lerp_norm(value: float, lo: float, hi: float) -> float:
@@ -162,7 +220,7 @@ def mjpython_env() -> dict[str, str]:
     """Env for child processes that must not import the parent's MuJoCo GL context."""
     env = dict(os.environ)
     env.setdefault("MJPYTHON_BIN", str(VENV_MJPYTHON))
-    env.setdefault("MPLCONFIGDIR", "/tmp/robotera-matplotlib")
+    env.setdefault("MPLCONFIGDIR", "/tmp/mujolab-matplotlib")
     env.setdefault("PYTHONUNBUFFERED", "1")
     return env
 
@@ -209,7 +267,9 @@ class VideoRetargetSettings:
     keep_translation: bool = True
     use_ik: bool = True
     ik_backend: str = "mink"
-    ik_max_iters: int = 8
+    ik_max_iters: int = 12
+    pose_backend: str = "mediapipe_heavy"
+    foot_lock: bool = True
 
 
 __all__ = [
@@ -240,6 +300,7 @@ __all__ = [
     "clamp",
     "denorm_norm",
     "ensure_dir",
+    "finite_float",
     "flatten",
     "lerp_norm",
     "load_mediapipe",
@@ -247,5 +308,9 @@ __all__ = [
     "mjpython_env",
     "quat_from_matrix",
     "require_solutions",
+    "safe_float",
     "smooth_curve",
+    "venv_bin_dir",
+    "venv_mjpython_path",
+    "venv_python_path",
 ]

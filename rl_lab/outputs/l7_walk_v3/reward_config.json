@@ -1,0 +1,8 @@
+{
+  "friction_min": 0.22,
+  "friction_max": 1.2,
+  "push_force_max_n": 110.0,
+  "action_delay_prob": 0.35,
+  "kp_rand_range": 0.12,
+  "ext_down_force_max_n": 98.0
+}

@@ -1,0 +1,18 @@
+{
+  "slug": "so101_tabletop",
+  "model_id": "custom:so101_tabletop",
+  "name": "SO-101 桌面操作与 VLA 沙盒 (6-DoF + 夹爪 + 双相机)",
+  "vendor": "MujoLab Built-in Scene",
+  "category": "custom",
+  "rel_path": "models/custom/so101_tabletop/compiled/robot_clean.xml",
+  "source_entry": "models/custom/so101_tabletop/compiled/robot_clean.xml",
+  "license": "MIT",
+  "notes": "内置零网格依赖 SO-101 风格操作台，自带 top/front/wrist 虚拟相机、双色方块与收纳盒",
+  "scene_preset": "so101_tabletop",
+  "cameras": [
+    "top",
+    "front",
+    "wrist"
+  ],
+  "created_at": 1798011829.531177
+}

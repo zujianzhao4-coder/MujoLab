@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the application icon for ``Robotera 仿真实验室``.
+"""Generate the application icon for ``MujoLab``.
 
 Draws a 1024x1024 dark "deep space" tile with a tech-cyan kinematic hand,
 renders the standard macOS iconset sizes with Pillow and packs them into a real
@@ -22,7 +22,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = ROOT_DIR / "Robotera 仿真实验室.app" / "Contents" / "Resources"
+DEFAULT_OUT = ROOT_DIR / "MujoLab.app" / "Contents" / "Resources"
 
 SIZE = 1024
 CYAN = (0, 212, 200)
@@ -176,7 +176,7 @@ def build_icns(out_dir: Path) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="生成 Robotera 仿真实验室 应用图标")
+    parser = argparse.ArgumentParser(description="生成 MujoLab 应用图标")
     parser.add_argument("--out-dir", default=str(DEFAULT_OUT))
     args = parser.parse_args(argv)
     icns = build_icns(Path(args.out_dir))

@@ -1,0 +1,27 @@
+{
+  "name": "MujoLab 3D Robotics Studio",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "containerEnv": {
+    "MUJOCO_GL": "osmesa",
+    "PYTHONUNBUFFERED": "1"
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends libosmesa6 libgl1 libglib2.0-0 && (command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh) && export PATH=\"$HOME/.local/bin:$PATH\" && uv venv --python 3.12 --seed .venv && uv pip install --python .venv/bin/python -e .",
+  "postAttachCommand": "echo 'Run ./.venv/bin/mujolab serve --host 0.0.0.0 --port 8765 to launch MujoLab 3D Studio'",
+  "forwardPorts": [8765],
+  "portsAttributes": {
+    "8765": {
+      "label": "MujoLab 3D Studio",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python"
+      }
+    }
+  }
+}

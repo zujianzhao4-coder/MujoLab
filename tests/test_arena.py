@@ -99,9 +99,9 @@ def test_arena_chinese_hud_and_fourier_gr2_skybox(tmp_motions: Path) -> None:
         hud_strip = rgb[-26:, :, :]
         assert int((hud_strip.max(axis=2) > 160).sum()) > 80
 
-        # Right tile (fourier_gr2) below the 34px header bar must have dark-blue skybox, not pure black
+        # Right tile (fourier_gr2) below the 34px header bar must have bright daylight studio skybox, not pure black
         gr2_sky = rgb[42:80, arena.TILE_W + 10 : arena.TILE_W + 110, :]
-        assert float(gr2_sky.mean()) > 15.0
-        assert float(gr2_sky[:, :, 2].mean()) > float(gr2_sky[:, :, 0].mean()) + 5.0
+        assert float(gr2_sky.mean()) > 180.0
+        assert float(gr2_sky[:, :, 2].mean()) >= float(gr2_sky[:, :, 0].mean())
     finally:
         arena.close()

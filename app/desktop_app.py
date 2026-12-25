@@ -1,4 +1,4 @@
-"""Native desktop entry point: ``Robotera 仿真实验室``.
+"""Native desktop entry point: ``MujoLab``.
 
 Starts the FastAPI console on a free localhost port in a daemon thread, waits
 for ``/api/health`` to answer, then opens a ``pywebview`` window. Closing the
@@ -18,8 +18,10 @@ with spaces) and the bundle can be dragged into /Applications.
 
 from __future__ import annotations
 
+import html
 import json
 import logging
+import logging.handlers
 import os
 import re
 import signal
@@ -38,10 +40,10 @@ if str(ROOT_DIR) not in sys.path:
 
 from studio.core.config import VENV_PYTHON, ensure_dir  # noqa: E402
 
-WINDOW_TITLE = "Robotera 仿真实验室 · MuJoCo Studio"
+WINDOW_TITLE = "MujoLab — MuJoCo Robotics Studio"
 WINDOW_SIZE = (1440, 900)
 WINDOW_MIN_SIZE = (1024, 700)
-WINDOW_BACKGROUND = "#0B0F14"
+WINDOW_BACKGROUND = "#F6F8FB"
 PREFERRED_PORT = 8765
 HEALTH_TIMEOUT = 45.0
 LOG_DIR = ROOT_DIR / "logs"
@@ -73,17 +75,24 @@ def _looks_like_desktop_app(command: str) -> bool:
                 return True
     return False
 
-LOG = logging.getLogger("robotera.desktop")
+LOG = logging.getLogger("mujolab.desktop")
 
 
 def _configure_logging() -> None:
-    """Append to ``logs/desktop_app.log``.
+    """Append to ``logs/desktop_app.log`` with size-based rotation.
 
     A bundled app has no attached terminal, so the file is the only place a
     user can see why a start-up failed.
     """
     ensure_dir(LOG_DIR)
-    handlers: list[logging.Handler] = [logging.FileHandler(LOG_FILE, encoding="utf-8")]
+    handlers: list[logging.Handler] = [
+        logging.handlers.RotatingFileHandler(
+            LOG_FILE,
+            maxBytes=2 * 1024 * 1024,
+            backupCount=3,
+            encoding="utf-8",
+        )
+    ]
     if sys.stderr is not None and sys.stderr.isatty():  # pragma: no cover - terminal only
         handlers.append(logging.StreamHandler(sys.stderr))
     logging.basicConfig(
@@ -93,7 +102,7 @@ def _configure_logging() -> None:
         force=True,
     )
     LOG.info("=" * 68)
-    LOG.info("Robotera 仿真实验室 启动 | 项目目录 %s", ROOT_DIR)
+    LOG.info("MujoLab 启动 | 项目目录 %s", ROOT_DIR)
     LOG.info("解释器 %s | 版本 %s", sys.executable, sys.version.split()[0])
 
 
@@ -501,6 +510,12 @@ def _shutdown_everything(server: DesktopServer) -> None:
     except Exception as exc:  # pragma: no cover - defensive
         LOG.warning("停止后台状态失败: %s: %s", type(exc).__name__, exc)
     server.stop()
+    try:
+        from studio.agent.mcp_server import unregister_live_server
+
+        unregister_live_server()
+    except Exception:
+        pass
     remove_pid_file()
     LOG.info("后台服务已停止，进程退出")
 
@@ -511,12 +526,14 @@ def _report_fatal(message: str) -> None:  # pragma: no cover - needs a display
     try:
         import webview
 
-        webview.create_window("Robotera 仿真实验室 · 启动失败",
-                              html=f"<body style='background:{WINDOW_BACKGROUND};color:#E8F1F5;"
+        safe_msg = html.escape(str(message))
+        safe_log = html.escape(str(LOG_FILE))
+        webview.create_window("MujoLab · 启动失败",
+                              html=f"<body style='background:{WINDOW_BACKGROUND};color:#0F172A;"
                                    f"font:14px -apple-system;padding:28px;line-height:1.7'>"
-                                   f"<h2 style='color:#00D4C8'>启动失败</h2><pre style='white-space:"
-                                   f"pre-wrap'>{message}</pre>"
-                                   f"<p style='color:#8B9AA6'>完整日志：{LOG_FILE}</p></body>",
+                                   f"<h2 style='color:#2563EB'>启动失败</h2><pre style='white-space:"
+                                   f"pre-wrap'>{safe_msg}</pre>"
+                                   f"<p style='color:#475569'>完整日志：{safe_log}</p></body>",
                               width=720, height=420)
         webview.start()
     except Exception:  # pragma: no cover - last resort
@@ -526,13 +543,23 @@ def _report_fatal(message: str) -> None:  # pragma: no cover - needs a display
 def main(argv: list[str] | None = None) -> int:
     _configure_logging()
     if not VENV_PYTHON.exists():
+        bootstrap = ROOT_DIR / "scripts" / "bootstrap.py"
+        if bootstrap.is_file():
+            LOG.warning("未找到 %s，正在启动首次本地环境引导页 %s", VENV_PYTHON, bootstrap)
+            subprocess.Popen(
+                [sys.executable, str(bootstrap), "--serve-setup", "--open-browser"],
+                cwd=str(ROOT_DIR),
+                start_new_session=True,
+                close_fds=True,
+            )
+            return 0
         _report_fatal(f"未找到项目虚拟环境解释器：{VENV_PYTHON}\n"
-                      f"请先在项目目录执行 pip install -r requirements.txt 创建 .venv。")
+                      f"请先在项目目录执行 python3 scripts/bootstrap.py --serve-setup --open-browser 完成部署。")
         return 1
 
     # A bundled app inherits a minimal PATH and a dict-less locale; give child
     # viewers a usable environment regardless of how the app was launched.
-    os.environ.setdefault("MPLCONFIGDIR", str(Path("/tmp") / "robotera-matplotlib"))
+    os.environ.setdefault("MPLCONFIGDIR", str(Path("/tmp") / "mujolab-matplotlib"))
     os.environ.setdefault("PYTHONUNBUFFERED", "1")
     path_entries = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
     current = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
@@ -554,10 +581,37 @@ def main(argv: list[str] | None = None) -> int:
         _report_fatal(f"后端服务启动失败：{type(exc).__name__}: {exc}")
         return 1
 
+    try:
+        from studio.agent.mcp_server import register_live_server
+
+        register_live_server("127.0.0.1", port)
+    except Exception:
+        pass
+
+    import atexit
+
+    shutdown_done = threading.Event()
+
+    def _safe_shutdown() -> None:
+        if not shutdown_done.is_set():
+            shutdown_done.set()
+            _shutdown_everything(server)
+
+    atexit.register(_safe_shutdown)
+
+    def _on_signal(_signum: int, _frame: Any) -> None:
+        _safe_shutdown()
+        raise SystemExit(0)
+
+    for _sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(_sig, _on_signal)
+        except Exception:
+            pass
+
     health = wait_for_health(port)
     if health is None:
-        server.stop()
-        remove_pid_file()
+        _safe_shutdown()
         _report_fatal(f"后端在 {HEALTH_TIMEOUT:.0f} 秒内未就绪（端口 {port}）。\n"
                       f"请查看日志：{LOG_FILE}")
         return 1
@@ -594,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
             background_color=WINDOW_BACKGROUND,
             text_select=True,
         )
-        window.events.closed += lambda: _shutdown_everything(server)
+        window.events.closed += _safe_shutdown
         LOG.info("打开原生窗口 %s", WINDOW_TITLE)
         webview.start(debug=False)
     except Exception as exc:  # pragma: no cover - needs a display
@@ -607,10 +661,10 @@ def main(argv: list[str] | None = None) -> int:
             pass
         _report_fatal(f"原生窗口不可用：{type(exc).__name__}: {exc}\n"
                       f"已尝试用浏览器打开 {url}")
-        server.stop()
-        remove_pid_file()
+        _safe_shutdown()
         return 1
 
+    _safe_shutdown()
     LOG.info("窗口已关闭")
     return 0
 

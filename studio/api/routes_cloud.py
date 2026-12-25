@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Body, HTTPException
 
 from studio.core.cloud_sync import export_scene_bundle, get_cloud_status, sync_ready_clips
+from studio.core.config import finite_float
 
 from .state import AppState
 
@@ -26,8 +27,8 @@ def build_router(st: AppState) -> APIRouter:
             return export_scene_bundle(
                 studio,
                 name=payload.get("name"),
-                duration_sec=float(payload.get("duration_sec", 3.0)),
-                fps=float(payload.get("fps", 30.0)),
+                duration_sec=finite_float(payload.get("duration_sec", 3.0), "duration_sec", lo=0.2, hi=60.0),
+                fps=finite_float(payload.get("fps", 30.0), "fps", lo=5.0, hi=120.0),
                 aspect_ratio=str(payload.get("aspect_ratio") or "16:9"),
                 camera_mode=payload.get("camera_mode"),
                 visual_preset=payload.get("visual_preset"),
@@ -37,7 +38,7 @@ def build_router(st: AppState) -> APIRouter:
                 upload_to_cloud=bool(payload.get("upload_to_cloud", False)),
                 exports_dir=st.exports_dir,
             )
-        except (ValueError, KeyError, FileNotFoundError) as exc:
+        except (ValueError, TypeError, KeyError, FileNotFoundError) as exc:
             raise HTTPException(status_code=400, detail=f"场景包导出失败: {exc}") from exc
 
     @router.post("/api/cloud/sync_clip")

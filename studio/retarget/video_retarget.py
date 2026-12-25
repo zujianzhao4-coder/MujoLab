@@ -39,6 +39,7 @@ from studio.core.config import (
     lowpass_curve,
     smooth_curve,
 )
+from studio.core.filters import OneEuroFilter
 from studio.core.registry import MODEL_BY_ID
 
 # ---- MediaPipe Pose landmark indices --------------------------------------
@@ -80,6 +81,9 @@ class VideoExtraction:
     detected_frames: int
     detection_rate: float
     video_name: str
+    pose_backend: str = "mediapipe_heavy"
+    backend_note: str = ""
+    skeleton_strip: np.ndarray | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -91,6 +95,9 @@ class VideoExtraction:
             "duration": round(self.duration, 3),
             "detected_frames": self.detected_frames,
             "detection_rate": round(self.detection_rate, 4),
+            "pose_backend": self.pose_backend,
+            "backend_note": self.backend_note,
+            "has_skeleton": self.skeleton_strip is not None and self.skeleton_strip.size > 0,
         }
 
 
@@ -102,64 +109,153 @@ def _pose_module() -> Any:
 
 def extract_pose_from_video(
     video_path: Path | str,
-    model_complexity: int = 1,
+    model_complexity: int | None = None,
     min_detection_confidence: float = 0.5,
     min_tracking_confidence: float = 0.5,
     max_frames: int | None = None,
     progress: Any = None,
+    pose_backend: str = "mediapipe_heavy",
+    capture_strip: bool = True,
 ) -> VideoExtraction:
-    """Run MediaPipe Pose over every frame of a local video file."""
+    """Run 3D human pose estimation over every frame of a local video file.
+
+    Supports ``mediapipe_heavy`` (default, ``model_complexity=2``),
+    ``rtmw3d`` (OpenMMLab ``rtmlib`` 133-pt ONNX 3D WholeBody, with graceful
+    fallback to ``mediapipe_heavy``), and ``mediapipe_fast`` (``model_complexity=1``).
+    Also captures an annotated 6-frame ``skeleton_strip`` RGB image for visual QA.
+    """
     import cv2
+
+    from studio.retarget.pose_backends import (
+        build_skeleton_strip,
+        draw_pose_overlay,
+        extract_rtmw3d_frames,
+    )
 
     path = Path(video_path)
     if not path.exists():
         raise FileNotFoundError(f"视频不存在: {path}")
-    cap = cv2.VideoCapture(str(path))
-    if not cap.isOpened():
-        raise RuntimeError(f"无法打开视频（编解码器不支持？）: {path}")
-    fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or 30.0
-    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
-    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
-    pose_mod = _pose_module()
-    frames: list[PoseFrame] = []
-    detected = 0
-    idx = 0
+
+    requested = str(pose_backend or "mediapipe_heavy").strip().lower()
+    active_backend = requested
+    backend_note = ""
+
+    # Optional SOTA RTMW3D ONNX 133-pt whole-body backend
+    if requested == "rtmw3d":
+        try:
+            rows, fps, width, height, annotated = extract_rtmw3d_frames(
+                path, max_frames=max_frames, progress=progress
+            )
+            if rows:
+                frames = [
+                    PoseFrame(r["t"], r["world"], r["image"], r["vis"], bool(r["present"]))
+                    for r in rows
+                ]
+                detected = sum(1 for f in frames if f.present)
+                strip = build_skeleton_strip(annotated) if capture_strip else None
+                idx = len(frames)
+                return VideoExtraction(
+                    frames=frames,
+                    source_fps=fps,
+                    frame_count=idx,
+                    width=width,
+                    height=height,
+                    duration=(idx / fps) if fps else 0.0,
+                    detected_frames=detected,
+                    detection_rate=detected / max(idx, 1),
+                    video_name=path.name,
+                    pose_backend="rtmw3d",
+                    backend_note="RTMW3D-133 ONNX 3D 全身提姿",
+                    skeleton_strip=strip,
+                )
+        except Exception as exc:
+            active_backend = "mediapipe_heavy"
+            backend_note = f"RTMW3D 不可用（{type(exc).__name__}），已自动回退 MediaPipe Heavy"
+
+    if model_complexity is None:
+        complexity = 1 if active_backend == "mediapipe_fast" else 2
+    else:
+        complexity = int(model_complexity)
+        if active_backend == "mediapipe_heavy" and complexity == 1:
+            active_backend = "mediapipe_fast"
+
+    def _run_mediapipe(comp: int) -> tuple[list[PoseFrame], int, float, int, int, list[np.ndarray]]:
+        cap = cv2.VideoCapture(str(path))
+        if not cap.isOpened():
+            raise RuntimeError(f"无法打开视频（编解码器不支持？）: {path}")
+        fps_l = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or 30.0
+        total_l = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        width_l = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        height_l = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        limit_l = min(total_l, max_frames) if (total_l and max_frames) else (max_frames or total_l)
+        sample_set = (
+            set(np.linspace(0, max(limit_l - 1, 0), min(6, max(limit_l, 1))).round().astype(int).tolist())
+            if limit_l
+            else {0}
+        )
+        pose_mod = _pose_module()
+        out_frames: list[PoseFrame] = []
+        out_annotated: list[np.ndarray] = []
+        det_count = 0
+        f_idx = 0
+        tag = "MediaPipe Heavy" if comp >= 2 else "MediaPipe Fast"
+        try:
+            with pose_mod.Pose(
+                static_image_mode=False,
+                model_complexity=comp,
+                smooth_landmarks=True,
+                min_detection_confidence=min_detection_confidence,
+                min_tracking_confidence=min_tracking_confidence,
+            ) as pose:
+                while True:
+                    ok, frame = cap.read()
+                    if not ok:
+                        break
+                    t = f_idx / fps_l
+                    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    rgb.flags.writeable = False
+                    result = pose.process(rgb)
+                    if result.pose_landmarks and result.pose_world_landmarks:
+                        world = np.array([[lm.x, lm.y, lm.z] for lm in result.pose_world_landmarks.landmark], dtype=float)
+                        image = np.array([[lm.x, lm.y, lm.z] for lm in result.pose_landmarks.landmark], dtype=float)
+                        vis = np.array([lm.visibility for lm in result.pose_landmarks.landmark], dtype=float)
+                        finite_lm = np.isfinite(world).all(axis=1) & np.isfinite(image[:, :2]).all(axis=1)
+                        vis = np.where(finite_lm, np.clip(np.nan_to_num(vis, nan=0.0), 0.0, 1.0), 0.0)
+                        out_frames.append(PoseFrame(t, world, image, vis, True))
+                        det_count += 1
+                    else:
+                        world = np.full((33, 3), np.nan)
+                        image = np.full((33, 3), np.nan)
+                        vis = np.zeros(33)
+                        out_frames.append(PoseFrame(t, world, image, vis, False))
+                    if capture_strip and f_idx in sample_set and len(out_annotated) < 6:
+                        out_annotated.append(
+                            draw_pose_overlay(frame, image, vis, frame_idx=f_idx, timestamp=t, backend_label=tag)
+                        )
+                    f_idx += 1
+                    if progress is not None and total_l:
+                        progress(min(f_idx / total_l, 0.99), f"{tag} 提姿 {f_idx}/{total_l}")
+                    if max_frames and f_idx >= max_frames:
+                        break
+        finally:
+            cap.release()
+        return out_frames, det_count, fps_l, width_l, height_l, out_annotated
+
     try:
-        with pose_mod.Pose(
-            static_image_mode=False,
-            model_complexity=model_complexity,
-            smooth_landmarks=True,
-            min_detection_confidence=min_detection_confidence,
-            min_tracking_confidence=min_tracking_confidence,
-        ) as pose:
-            while True:
-                ok, frame = cap.read()
-                if not ok:
-                    break
-                idx += 1
-                t = (idx - 1) / fps
-                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                rgb.flags.writeable = False
-                result = pose.process(rgb)
-                if result.pose_landmarks and result.pose_world_landmarks:
-                    world = np.array([[lm.x, lm.y, lm.z] for lm in result.pose_world_landmarks.landmark])
-                    image = np.array([[lm.x, lm.y, lm.z] for lm in result.pose_landmarks.landmark])
-                    vis = np.array([lm.visibility for lm in result.pose_landmarks.landmark])
-                    frames.append(PoseFrame(t, world, image, vis, True))
-                    detected += 1
-                else:
-                    frames.append(PoseFrame(t, np.full((33, 3), np.nan), np.full((33, 3), np.nan),
-                                            np.zeros(33), False))
-                if progress is not None and total:
-                    progress(min(idx / total, 0.99), f"Pose 抽帧 {idx}/{total}")
-                if max_frames and idx >= max_frames:
-                    break
-    finally:
-        cap.release()
+        frames, detected, fps, width, height, annotated = _run_mediapipe(complexity)
+    except Exception as exc:
+        if complexity >= 2:
+            active_backend = "mediapipe_fast"
+            backend_note = f"MediaPipe Heavy 不可用（{type(exc).__name__}），已回退 Full"
+            frames, detected, fps, width, height, annotated = _run_mediapipe(1)
+        else:
+            raise
+
     if not frames:
         raise RuntimeError("视频没有任何帧")
+    idx = len(frames)
     duration = (idx / fps) if fps else 0.0
+    strip = build_skeleton_strip(annotated) if capture_strip else None
     return VideoExtraction(
         frames=frames,
         source_fps=fps,
@@ -170,6 +266,9 @@ def extract_pose_from_video(
         detected_frames=detected,
         detection_rate=detected / max(idx, 1),
         video_name=path.name,
+        pose_backend=active_backend,
+        backend_note=backend_note,
+        skeleton_strip=strip,
     )
 
 
@@ -222,6 +321,8 @@ class PoseTrack:
     interpolated: int = 0
     smooth_window: int = 0
     aspect: float = 1.0
+    visibility: np.ndarray | None = None    # (N, 33) per-landmark confidence in [0, 1]
+    raw_image_xy: np.ndarray | None = None  # (N, 33, 2) pre-smooth image coordinates
 
     @property
     def n_frames(self) -> int:
@@ -238,6 +339,205 @@ class PoseTrack:
             "smooth_window": self.smooth_window,
             "aspect": round(self.aspect, 4),
         }
+
+
+def _pchip_interp_1d(vals: np.ndarray, valid_mask: np.ndarray) -> np.ndarray:
+    """Monotone C1 PCHIP repair of interior gaps with constant edge hold."""
+    n = vals.shape[0]
+    out = np.asarray(vals, dtype=float).copy()
+    good = np.where(valid_mask & np.isfinite(out))[0]
+    if good.size == 0:
+        return np.zeros(n, dtype=float)
+    if good.size == 1:
+        return np.full(n, float(out[good[0]]), dtype=float)
+    if good.size == n:
+        return out
+    idx = np.arange(n, dtype=float)
+    first_i, last_i = int(good[0]), int(good[-1])
+    filled = np.empty(n, dtype=float)
+    filled[: first_i + 1] = float(out[first_i])
+    filled[last_i:] = float(out[last_i])
+    if last_i > first_i:
+        try:
+            from scipy.interpolate import PchipInterpolator
+
+            pchip = PchipInterpolator(good.astype(float), out[good], extrapolate=False)
+            mid = pchip(idx[first_i : last_i + 1])
+            bad_mid = ~np.isfinite(mid)
+            if np.any(bad_mid):
+                lin = np.interp(idx[first_i : last_i + 1], good.astype(float), out[good])
+                mid = np.where(bad_mid, lin, mid)
+            filled[first_i : last_i + 1] = mid
+        except Exception:
+            filled = np.interp(idx, good.astype(float), out[good])
+    return filled
+
+
+def _repair_landmarks_pchip(
+    world: np.ndarray,
+    image: np.ndarray,
+    lm_valid: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Repair masked/NaN per-landmark gaps using monotone PCHIP + edge hold."""
+    w_out = world.copy()
+    i_out = image.copy()
+    for lm in range(POSE_LANDMARK_COUNT):
+        mask = lm_valid[:, lm]
+        if np.all(mask) and np.isfinite(w_out[:, lm]).all() and np.isfinite(i_out[:, lm]).all():
+            continue
+        for c in range(3):
+            w_out[:, lm, c] = _pchip_interp_1d(w_out[:, lm, c], mask)
+            i_out[:, lm, c] = _pchip_interp_1d(i_out[:, lm, c], mask)
+    return w_out, i_out
+
+
+def _guard_limb_spikes_and_leg_swaps(
+    world: np.ndarray,
+    image: np.ndarray,
+    vis: np.ndarray,
+    lm_valid: np.ndarray,
+    *,
+    spike_thresh_m: float = 0.38,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Reject single-frame limb teleport spikes and sudden L/R leg label swaps.
+
+    Uses frame-to-frame ankle continuity relative to hip continuity so legitimate
+    continuous 180-degree turns are preserved while instantaneous L/R crossover
+    flips and >0.38 m/frame limb teleports are cleanly repaired.
+    """
+    n = world.shape[0]
+    if n < 3:
+        return world, image, vis, lm_valid
+
+    w = world.copy()
+    img = image.copy()
+    v = vis.copy()
+    valid = lm_valid.copy()
+
+    # 1. Sudden L/R ankle crossover label swap guard
+    prev_i: int | None = None
+    for i in range(n):
+        hips_ok = bool(valid[i, L_HIP] and valid[i, R_HIP])
+        ankles_ok = bool(valid[i, L_ANKLE] and valid[i, R_ANKLE])
+        if not (hips_ok and ankles_ok):
+            continue
+        if prev_i is not None and (i - prev_i) <= 3:
+            dhip = float(
+                np.linalg.norm(w[i, L_HIP] - w[prev_i, L_HIP])
+                + np.linalg.norm(w[i, R_HIP] - w[prev_i, R_HIP])
+            )
+            dl_stay = float(np.linalg.norm(w[i, L_ANKLE] - w[prev_i, L_ANKLE]))
+            dr_stay = float(np.linalg.norm(w[i, R_ANKLE] - w[prev_i, R_ANKLE]))
+            dl_swap = float(np.linalg.norm(w[i, L_ANKLE] - w[prev_i, R_ANKLE]))
+            dr_swap = float(np.linalg.norm(w[i, R_ANKLE] - w[prev_i, L_ANKLE]))
+            stay_sum = dl_stay + dr_stay
+            swap_sum = dl_swap + dr_swap
+            if dhip < 0.30 and stay_sum > 0.45 and swap_sum < 0.55 * stay_sum:
+                knees_ok = bool(valid[i, L_KNEE] and valid[i, R_KNEE] and valid[prev_i, L_KNEE] and valid[prev_i, R_KNEE])
+                knee_swapped = False
+                if knees_ok:
+                    dk_stay = float(
+                        np.linalg.norm(w[i, L_KNEE] - w[prev_i, L_KNEE])
+                        + np.linalg.norm(w[i, R_KNEE] - w[prev_i, R_KNEE])
+                    )
+                    dk_swap = float(
+                        np.linalg.norm(w[i, L_KNEE] - w[prev_i, R_KNEE])
+                        + np.linalg.norm(w[i, R_KNEE] - w[prev_i, L_KNEE])
+                    )
+                    knee_swapped = dk_swap < 0.65 * dk_stay
+                if knee_swapped:
+                    for l_idx, r_idx in ((L_KNEE, R_KNEE), (L_ANKLE, R_ANKLE), (L_HEEL, R_HEEL), (L_FOOT, R_FOOT)):
+                        w[i, l_idx], w[i, r_idx] = w[i, r_idx].copy(), w[i, l_idx].copy()
+                        img[i, l_idx], img[i, r_idx] = img[i, r_idx].copy(), img[i, l_idx].copy()
+                        v[i, l_idx], v[i, r_idx] = float(v[i, r_idx]), float(v[i, l_idx])
+                        valid[i, l_idx], valid[i, r_idx] = bool(valid[i, r_idx]), bool(valid[i, l_idx])
+                    prev_i = i
+                    continue
+                # Ambiguous brief crossover: mask lower-leg markers so PCHIP interpolates smoothly
+                for idx_m in (L_ANKLE, R_ANKLE, L_HEEL, R_HEEL, L_FOOT, R_FOOT):
+                    valid[i, idx_m] = False
+                continue
+        prev_i = i
+
+    # 2. Per-limb temporal teleport spike rejection (> 0.38 m/frame vs local neighborhood)
+    limb_landmarks = (
+        L_ANKLE, R_ANKLE, L_KNEE, R_KNEE,
+        L_HEEL, R_HEEL, L_FOOT, R_FOOT,
+        L_WRIST, R_WRIST, L_ELBOW, R_ELBOW,
+    )
+    for lm in limb_landmarks:
+        good = np.where(valid[:, lm])[0]
+        if good.size < 5:
+            continue
+        flagged: list[int] = []
+        for k in range(good.size):
+            fi = int(good[k])
+            lo = max(0, k - 2)
+            hi = min(good.size, k + 3)
+            nb_idx = [int(good[m]) for m in range(lo, hi) if m != k]
+            if len(nb_idx) < 2:
+                continue
+            nb_med = np.median(w[nb_idx, lm, :], axis=0)
+            dev = float(np.linalg.norm(w[fi, lm] - nb_med))
+            step_prev = float(np.linalg.norm(w[fi, lm] - w[int(good[k - 1]), lm])) if k > 0 else dev
+            step_next = float(np.linalg.norm(w[fi, lm] - w[int(good[k + 1]), lm])) if k + 1 < good.size else dev
+            if dev > spike_thresh_m and (step_prev > spike_thresh_m or step_next > spike_thresh_m):
+                flagged.append(fi)
+        if flagged and len(flagged) <= int(0.35 * good.size):
+            for fi in flagged:
+                valid[fi, lm] = False
+
+    return w, img, v, valid
+
+
+def _one_euro_zero_phase(
+    arr: np.ndarray,
+    dt: float,
+    min_cutoffs: np.ndarray,
+    betas: np.ndarray,
+    d_cutoff: float = 1.0,
+) -> np.ndarray:
+    """Apply ``OneEuroFilter`` forward + backward for zero-phase adaptive smoothing."""
+    n = arr.shape[0]
+    if n < 4:
+        return arr.copy()
+    out = arr.copy()
+    n_lm = arr.shape[1]
+    n_ch = arr.shape[2]
+    for lm in range(n_lm):
+        mc = float(min_cutoffs[lm])
+        bt = float(betas[lm])
+        for c in range(n_ch):
+            sig = arr[:, lm, c]
+            f_fwd = OneEuroFilter(min_cutoff=mc, beta=bt, d_cutoff=d_cutoff)
+            fwd = np.empty(n, dtype=float)
+            for i in range(n):
+                fwd[i] = f_fwd.filter(float(sig[i]), dt=dt)
+            f_bwd = OneEuroFilter(min_cutoff=mc, beta=bt, d_cutoff=d_cutoff)
+            bwd = np.empty(n, dtype=float)
+            for i in range(n - 1, -1, -1):
+                bwd[i] = f_bwd.filter(float(fwd[i]), dt=dt)
+            out[:, lm, c] = bwd
+    return out
+
+
+def _butter_zero_phase(arr: np.ndarray, fps: float, cutoff_hz: float, order: int = 4) -> np.ndarray:
+    """Zero-phase Butterworth low-pass filter (``butter(..., output='sos')`` + ``sosfiltfilt``)."""
+    n = arr.shape[0]
+    if n < 16 or fps <= 2.0:
+        return arr.copy()
+    nyq = 0.5 * float(fps)
+    fc = clamp(float(cutoff_hz), 0.5, 0.85 * nyq)
+    if fc >= 0.90 * nyq:
+        return arr.copy()
+    try:
+        from scipy.signal import butter, sosfiltfilt
+
+        sos = butter(int(order), fc, btype="low", fs=float(fps), output="sos")
+        padlen = min(3 * (2 * len(sos) + 1), n - 1)
+        return np.asarray(sosfiltfilt(sos, arr, axis=0, padlen=padlen), dtype=float)
+    except Exception:
+        return arr.copy()
 
 
 def _interp_missing(values: np.ndarray, valid: np.ndarray) -> tuple[np.ndarray, int]:
@@ -267,29 +567,32 @@ def _interp_missing(values: np.ndarray, valid: np.ndarray) -> tuple[np.ndarray, 
 
 def _reject_outliers(image: np.ndarray, valid: np.ndarray, max_angle_deg: float = 55.0,
                      max_dev: float = 0.75) -> np.ndarray:
-    """Flag frames whose core torso *shape* disagrees wildly with the clip's median.
+    """Flag frames whose core vertical torso axis disagrees wildly with the clip's median.
 
     MediaPipe's first frames can occasionally be a warm-up guess (~90 deg rotated
-    skeleton). Comparing only core torso segments (hips, shoulders, left/right
-    torso sides) catches warm-up flips without falsely dropping real wide-stance
-    lunges or high arm swings whose limb angles legitimately exceed 25-40 deg.
+    or collapsed skeleton). Checking only the vertical torso segments (shoulder-to-hip
+    spine and torso sides) catches warm-up flips without falsely dropping legitimate
+    180-degree turns (where horizontal hip/shoulder widths foreshorten and flip sign).
     """
-    segments = (
-        (L_HIP, R_HIP),
-        (L_SHOULDER, R_SHOULDER),
-        (L_SHOULDER, L_HIP),
-        (R_SHOULDER, R_HIP),
-    )
     n = image.shape[0]
-    ang = np.full((n, len(segments)), np.nan)
-    ln = np.full((n, len(segments)), np.nan)
+    ang = np.full((n, 3), np.nan)
+    ln = np.full((n, 3), np.nan)
     for i in range(n):
         if not valid[i]:
             continue
-        for k, (a, b) in enumerate(segments):
-            v = image[i, b] - image[i, a]
-            ang[i, k] = math.atan2(float(v[1]), float(v[0]))
-            ln[i, k] = float(np.linalg.norm(v))
+        sh_mid = 0.5 * (image[i, L_SHOULDER, :2] + image[i, R_SHOULDER, :2])
+        hip_mid = 0.5 * (image[i, L_HIP, :2] + image[i, R_HIP, :2])
+        vecs = (
+            hip_mid - sh_mid,
+            image[i, L_HIP, :2] - image[i, L_SHOULDER, :2],
+            image[i, R_HIP, :2] - image[i, R_SHOULDER, :2],
+        )
+        for k, v in enumerate(vecs):
+            if np.all(np.isfinite(v)):
+                ang[i, k] = math.atan2(float(v[1]), float(v[0]))
+                ln[i, k] = float(np.linalg.norm(v))
+    if not np.any(np.isfinite(ln[valid])):
+        return valid
     med_ang = np.nanmedian(ang[valid], axis=0)
     med_len = np.maximum(np.nanmedian(ln[valid], axis=0), 1e-6)
     ok = valid.copy()
@@ -308,34 +611,62 @@ def _reject_outliers(image: np.ndarray, valid: np.ndarray, max_angle_deg: float 
 
 def build_pose_track(extraction: VideoExtraction | list[PoseFrame],
                      settings: VideoRetargetSettings | None = None) -> PoseTrack:
-    """Interpolate, resample to ``settings.target_fps`` and smooth the track."""
+    """Gate landmarks per-keypoint, repair gaps via PCHIP, resample, and zero-phase filter."""
     settings = settings or VideoRetargetSettings()
     frames = extraction.frames if isinstance(extraction, VideoExtraction) else extraction
     source_fps = extraction.source_fps if isinstance(extraction, VideoExtraction) else 30.0
     n = len(frames)
     times = np.array([f.t for f in frames], dtype=float)
-    world = np.full((n, POSE_LANDMARK_COUNT, 3), np.nan)
-    image = np.full((n, POSE_LANDMARK_COUNT, 3), np.nan)
-    vis = np.zeros((n, POSE_LANDMARK_COUNT))
+    world = np.full((n, POSE_LANDMARK_COUNT, 3), np.nan, dtype=float)
+    image = np.full((n, POSE_LANDMARK_COUNT, 3), np.nan, dtype=float)
+    vis = np.zeros((n, POSE_LANDMARK_COUNT), dtype=float)
     for i, f in enumerate(frames):
-        world[i] = f.world if f.present else np.nan
-        image[i] = f.image if f.present else np.nan
-        vis[i] = f.visibility if f.present else 0.0
-    # validity: present frame AND enough confident landmarks (hips + shoulders)
+        if f.present:
+            world[i] = f.world
+            image[i] = f.image
+            v_row = np.asarray(f.visibility, dtype=float)
+            vis[i] = np.clip(np.nan_to_num(v_row, nan=0.0), 0.0, 1.0)
+
+    # Frame-level presence + core torso outlier rejection
     key_idx = [L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE]
-    valid = np.array([f.present and np.mean(vis[i, key_idx]) >= settings.min_visibility * 0.5
-                      and np.isfinite(world[i, L_HIP]).all() for i, f in enumerate(frames)])
+    valid = np.array(
+        [
+            bool(f.present)
+            and float(np.mean(vis[i, key_idx])) >= settings.min_visibility * 0.5
+            and bool(np.isfinite(world[i, L_HIP]).all() and np.isfinite(world[i, R_HIP]).all())
+            for i, f in enumerate(frames)
+        ],
+        dtype=bool,
+    )
     if not valid.any():
         raise RuntimeError("视频中未检测到可用的 Pose 关键点，请使用更清晰的全身视频")
-    # outlier rejection: the first frames of a clip often come back with a wildly
-    # wrong skeleton (detector warm-up). Drop frames whose torso / limb lengths
-    # deviate strongly from the clip median, then interpolate them like misses.
     valid = _reject_outliers(image, valid)
-    world, miss_w = _interp_missing(world, valid)
-    image, miss_i = _interp_missing(image, valid)
-    interp = max(miss_w, miss_i)
 
-    # resample to the target rate
+    # Per-landmark confidence gating (default threshold 0.30)
+    landmark_min_vis = float(getattr(settings, "landmark_min_vis", 0.30))
+    finite_both = np.isfinite(world).all(axis=2) & np.isfinite(image[:, :, :2]).all(axis=2)
+    lm_valid = valid[:, None] & finite_both & (vis >= landmark_min_vis)
+    for lm in range(POSE_LANDMARK_COUNT):
+        if int(lm_valid[:, lm].sum()) < 2:
+            fallback = valid & finite_both[:, lm]
+            if fallback.any():
+                lm_valid[:, lm] = fallback
+
+    # Per-limb temporal spike rejection (>0.38 m/frame) & L/R leg swap guard
+    world, image, vis, lm_valid = _guard_limb_spikes_and_leg_swaps(
+        world, image, vis, lm_valid, spike_thresh_m=0.38
+    )
+
+    # Mask occluded/gated/spiked landmarks and repair via monotone PCHIP + edge hold
+    repaired_mask = ~lm_valid
+    world = np.where(lm_valid[:, :, None], world, np.nan)
+    image = np.where(lm_valid[:, :, None], image, np.nan)
+    world, image = _repair_landmarks_pchip(world, image, lm_valid)
+    # Attenuate visibility on imputed frames so IK trusts them softly
+    vis = np.where(lm_valid, np.clip(vis, 0.0, 1.0), np.minimum(np.clip(vis, 0.0, 1.0), 0.25))
+    interp = int(np.sum((~valid) | np.any(repaired_mask[:, key_idx], axis=1)))
+
+    # Resample to target rate
     target_fps = float(settings.target_fps)
     resampled = abs(target_fps - source_fps) > 1e-3
     if resampled and n > 1:
@@ -344,20 +675,54 @@ def build_pose_track(extraction: VideoExtraction | list[PoseFrame],
         if new_t.size < 2:
             new_t = np.array([0.0, duration if duration > 0 else 1.0 / target_fps])
         src_t = times
-        w_new = np.empty((new_t.size, POSE_LANDMARK_COUNT, 3))
+        w_new = np.empty((new_t.size, POSE_LANDMARK_COUNT, 3), dtype=float)
         i_new = np.empty_like(w_new)
-        for k in range(3):
-            for lm in range(POSE_LANDMARK_COUNT):
-                w_new[:, lm, k] = np.interp(new_t, src_t, world[:, lm, k])
-                i_new[:, lm, k] = np.interp(new_t, src_t, image[:, lm, k])
-        times, world, image = new_t, w_new, i_new
-    fps = target_fps if resampled else source_fps
+        v_new = np.empty((new_t.size, POSE_LANDMARK_COUNT), dtype=float)
+        use_pchip = n >= 4 and bool(np.all(np.diff(src_t) > 1e-9))
+        if use_pchip:
+            try:
+                from scipy.interpolate import PchipInterpolator
 
-    # smoothing: SG on angle-driving landmarks, second light pass on the root
+                t_clamped = np.clip(new_t, src_t[0], src_t[-1])
+                w_new = PchipInterpolator(src_t, world, axis=0)(t_clamped)
+                i_new = PchipInterpolator(src_t, image, axis=0)(t_clamped)
+                v_new = np.clip(PchipInterpolator(src_t, vis, axis=0)(t_clamped), 0.0, 1.0)
+            except Exception:
+                use_pchip = False
+        if not use_pchip:
+            for lm in range(POSE_LANDMARK_COUNT):
+                v_new[:, lm] = np.clip(np.interp(new_t, src_t, vis[:, lm]), 0.0, 1.0)
+                for k in range(3):
+                    w_new[:, lm, k] = np.interp(new_t, src_t, world[:, lm, k])
+                    i_new[:, lm, k] = np.interp(new_t, src_t, image[:, lm, k])
+        times, world, image, vis = new_t, w_new, i_new, v_new
+    fps = target_fps if resampled else source_fps
+    raw_image_xy = image[:, :, :2].copy()
+
+    # Adaptive zero-phase One-Euro + zero-phase 4th-order Butterworth smoothing
     win = int(settings.smooth_window)
-    if win and world.shape[0] >= 5:
-        world = smooth_curve(world, window=win, poly=min(settings.smooth_poly, 3))
-        image = smooth_curve(image, window=win, poly=min(settings.smooth_poly, 3))
+    if win > 0 and world.shape[0] >= 5:
+        dt_track = 1.0 / max(float(fps), 1.0)
+        mc_w = np.full(POSE_LANDMARK_COUNT, 2.2, dtype=float)
+        bt_w = np.full(POSE_LANDMARK_COUNT, 2.2, dtype=float)
+        mc_i = np.full(POSE_LANDMARK_COUNT, 2.2, dtype=float)
+        bt_i = np.full(POSE_LANDMARK_COUNT, 2.8, dtype=float)
+        # Stronger low-velocity stabilization on stance feet, responsive on fast swings
+        for lm in (L_ANKLE, R_ANKLE, L_HEEL, R_HEEL, L_FOOT, R_FOOT):
+            mc_w[lm], bt_w[lm] = 1.3, 1.8
+            mc_i[lm], bt_i[lm] = 1.3, 2.4
+        for lm in (L_HIP, R_HIP, L_SHOULDER, R_SHOULDER):
+            mc_w[lm], bt_w[lm] = 1.8, 1.6
+            mc_i[lm], bt_i[lm] = 1.8, 2.2
+        world = _one_euro_zero_phase(world, dt_track, mc_w, bt_w)
+        image = _one_euro_zero_phase(image, dt_track, mc_i, bt_i)
+        if world.shape[0] >= 16:
+            cutoff_hz = clamp(7.5 * (9.0 / max(float(win), 3.0)), 3.5, 10.5)
+            world = _butter_zero_phase(world, fps, cutoff_hz=cutoff_hz, order=4)
+            image = _butter_zero_phase(image, fps, cutoff_hz=cutoff_hz, order=4)
+        else:
+            world = smooth_curve(world, window=win, poly=min(settings.smooth_poly, 3))
+            image = smooth_curve(image, window=win, poly=min(settings.smooth_poly, 3))
     if settings.lowpass_alpha < 1.0:
         world = lowpass_curve(world, settings.lowpass_alpha)
         image = lowpass_curve(image, settings.lowpass_alpha)
@@ -366,9 +731,20 @@ def build_pose_track(extraction: VideoExtraction | list[PoseFrame],
         if isinstance(extraction, VideoExtraction) and extraction.width > 0 and extraction.height > 0
         else 1.0
     )
-    track = PoseTrack(t=times, world=world, image=image, source_fps=source_fps, fps=fps,
-                      settings=settings, resampled=resampled, interpolated=interp,
-                      smooth_window=win if world.shape[0] >= 5 else 0, aspect=aspect)
+    track = PoseTrack(
+        t=times,
+        world=world,
+        image=image,
+        source_fps=source_fps,
+        fps=fps,
+        settings=settings,
+        resampled=resampled,
+        interpolated=interp,
+        smooth_window=win if world.shape[0] >= 5 else 0,
+        aspect=aspect,
+        visibility=vis,
+        raw_image_xy=raw_image_xy,
+    )
     return track
 
 
@@ -715,6 +1091,13 @@ class RetargetResult:
     warnings: list[str] = field(default_factory=list)
     ik_backend: str = ""
     mean_joint_err: float = 0.0
+    foot_skating_mm_s: float = 0.0
+    limit_hit_rate: float = 0.0
+    pose_backend: str = ""
+    self_collision_rate: float = 0.0
+    foot_contact: np.ndarray | None = None      # (N, 2) uint8 [left_stance, right_stance]
+    frame_err_m: np.ndarray | None = None       # (N,) float per-frame IK error (m)
+    self_collisions: np.ndarray | None = None   # (N,) int32 per-frame self-collision count
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -725,6 +1108,10 @@ class RetargetResult:
             "warnings": self.warnings,
             "ik_backend": self.ik_backend,
             "mean_joint_err": round(float(self.mean_joint_err), 5),
+            "foot_skating_mm_s": round(float(self.foot_skating_mm_s), 2),
+            "limit_hit_rate": round(float(self.limit_hit_rate), 4),
+            "pose_backend": self.pose_backend,
+            "self_collision_rate": round(float(self.self_collision_rate), 4),
         }
 
 
@@ -935,27 +1322,129 @@ class HumanoidRetargeter:
             warnings=list(dict.fromkeys(self.warnings)),
         )
 
+    @staticmethod
+    def _detect_foot_contacts(
+        l_foot_raw: np.ndarray,
+        r_foot_raw: np.ndarray,
+        l_sole_z: np.ndarray,
+        r_sole_z: np.ndarray,
+        track_image: np.ndarray,
+        *,
+        scale_m: float,
+        aspect: float,
+        fps: float,
+        use_image_vel: bool = True,
+    ) -> np.ndarray:
+        """Two-stage foot contact detector using heel+ankle+toe height & speed with Schmitt hysteresis."""
+        n = l_foot_raw.shape[0]
+        if n == 0:
+            return np.zeros((0, 2), dtype=np.uint8)
+        if n == 1:
+            return np.ones((1, 2), dtype=np.uint8)
+
+        dt = 1.0 / max(float(fps), 1.0)
+
+        def _central_speed_xy(pts: np.ndarray) -> np.ndarray:
+            v = np.zeros(n, dtype=float)
+            if n == 2:
+                s = float(np.linalg.norm(pts[1, :2] - pts[0, :2])) / dt
+                return np.array([s, s], dtype=float)
+            diff = np.empty((n, 2), dtype=float)
+            diff[0] = (pts[1, :2] - pts[0, :2]) / dt
+            diff[-1] = (pts[-1, :2] - pts[-2, :2]) / dt
+            diff[1:-1] = (pts[2:, :2] - pts[:-2, :2]) / (2.0 * dt)
+            v[:] = np.linalg.norm(diff, axis=1)
+            return v
+
+        v_l = _central_speed_xy(l_foot_raw)
+        v_r = _central_speed_xy(r_foot_raw)
+
+        # Blend image-plane foot speed (immune to monocular depth noise) when valid
+        if use_image_vel and track_image is not None and track_image.shape[0] == n:
+            l_img = np.nanmean(track_image[:, [L_ANKLE, L_HEEL, L_FOOT], :2], axis=1)
+            r_img = np.nanmean(track_image[:, [R_ANKLE, R_HEEL, R_FOOT], :2], axis=1)
+            if np.all(np.isfinite(l_img)) and np.all(np.isfinite(r_img)):
+                l_img_m = np.column_stack([l_img[:, 0] * scale_m * aspect, l_img[:, 1] * scale_m])
+                r_img_m = np.column_stack([r_img[:, 0] * scale_m * aspect, r_img[:, 1] * scale_m])
+                v_l = 0.65 * _central_speed_xy(l_img_m) + 0.35 * v_l
+                v_r = 0.65 * _central_speed_xy(r_img_m) + 0.35 * v_r
+
+        z_floor_est = float(np.percentile(np.minimum(l_sole_z, r_sole_z), 10))
+        h_l = l_sole_z - z_floor_est
+        h_r = r_sole_z - z_floor_est
+
+        def _schmitt_clean(h: np.ndarray, v: np.ndarray) -> np.ndarray:
+            state = np.zeros(n, dtype=np.uint8)
+            h_enter, h_exit = 0.050, 0.095
+            v_enter, v_exit = 0.32, 0.58
+            in_stance = bool(h[0] <= 0.070 and v[0] <= 0.42)
+            state[0] = 1 if in_stance else 0
+            for i in range(1, n):
+                if in_stance:
+                    if h[i] > h_exit or v[i] > v_exit:
+                        in_stance = False
+                else:
+                    if (h[i] <= h_enter and v[i] <= v_enter) or (h[i] <= 0.025 and v[i] <= 0.45):
+                        in_stance = True
+                state[i] = 1 if in_stance else 0
+            # Morphological 3-frame median cleanup
+            if n >= 3:
+                cleaned = state.copy()
+                for i in range(1, n - 1):
+                    s = int(state[i - 1]) + int(state[i]) + int(state[i + 1])
+                    cleaned[i] = 1 if s >= 2 else 0
+                state = cleaned
+            # Bridge 1-2 frame low-height holes and remove 1-frame flickers
+            for i in range(1, n - 1):
+                if state[i] == 0 and state[i - 1] == 1 and state[i + 1] == 1 and h[i] <= h_exit:
+                    state[i] = 1
+                elif state[i] == 1 and state[i - 1] == 0 and state[i + 1] == 0:
+                    state[i] = 0
+            return state
+
+        c_l = _schmitt_clean(h_l, v_l)
+        c_r = _schmitt_clean(h_r, v_r)
+        return np.column_stack([c_l, c_r]).astype(np.uint8)
+
+    @staticmethod
+    def _stance_segments(mask: np.ndarray) -> list[tuple[int, int]]:
+        """Return inclusive ``[(t0, t1), ...]`` contiguous stance segments."""
+        segs: list[tuple[int, int]] = []
+        n = int(mask.shape[0])
+        i = 0
+        while i < n:
+            if mask[i]:
+                start = i
+                while i + 1 < n and mask[i + 1]:
+                    i += 1
+                segs.append((start, i))
+            i += 1
+        return segs
+
     def _retarget_ik(self, track: PoseTrack) -> RetargetResult:
+        """GMR-style anatomical bone-scaled whole-body Mink/DLS IK with in-IK foot pinning."""
         import mujoco
 
         from studio.retarget.ik_solver import (
             DifferentialIKSolver,
             IKConfig,
             clip_qpos_to_limits,
-            ground_align_qpos,
+            lowest_vertex_z,
         )
         from studio.retarget.smplx_importer import _robot_heading_matrix
 
         model = self.layout.model
         has_free = self.layout.free_qpos_adr is not None
+        foot_lock_enabled = bool(getattr(self.settings, "foot_lock", True) and has_free)
         solver = DifferentialIKSolver(
             model,
             IKConfig(
                 backend=self.settings.ik_backend,
                 dt=1.0 / max(float(track.fps), 1.0),
-                ground_align=has_free,
-                max_iters=max(4, int(self.settings.ik_max_iters)),
-                posture_cost=0.05,
+                ground_align=False,
+                max_iters=max(6, int(self.settings.ik_max_iters)),
+                posture_cost=0.04,
+                max_joint_vel=10.0,
             ),
         )
         if not solver._body_ids:
@@ -964,59 +1453,68 @@ class HumanoidRetargeter:
         R_head, parts0 = _robot_heading_matrix(model, solver)
         left_ax = R_head[:, 1]
         up_ax = R_head[:, 2]
-        pelvis0_r = parts0.get("pelvis", np.array([0.0, 0.0, 0.85]))
-        lhip_r = parts0.get("left_hip", pelvis0_r)
-        rhip_r = parts0.get("right_hip", pelvis0_r)
-        lfoot_r = parts0.get("left_foot", np.array([0.0, 0.1, 0.05]))
-        rfoot_r = parts0.get("right_foot", np.array([0.0, -0.1, 0.05]))
-        torso_r = parts0.get("torso", pelvis0_r + np.array([0.0, 0.0, 0.35]))
 
-        # MediaPipe world (x_left, y_down, z_back) -> MuJoCo canonical (x_fwd, y_left, z_up)
-        m_mp_to_mj = np.array([[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]], dtype=float)
-        pts_mj = track.world @ m_mp_to_mj.T
-        hip_mj = (pts_mj[:, L_HIP, :] + pts_mj[:, R_HIP, :]) / 2.0
+        pelvis0_r = parts0.get("pelvis", np.array([0.0, 0.0, 0.85]))
+        lhip_r = parts0.get("left_hip", pelvis0_r + left_ax * 0.10)
+        rhip_r = parts0.get("right_hip", pelvis0_r - left_ax * 0.10)
+        lknee_r = parts0.get("left_knee", lhip_r - up_ax * 0.38)
+        rknee_r = parts0.get("right_knee", rhip_r - up_ax * 0.38)
+        lfoot_r = parts0.get("left_foot", lknee_r - up_ax * 0.38)
+        rfoot_r = parts0.get("right_foot", rknee_r - up_ax * 0.38)
+        torso_r = parts0.get("torso", pelvis0_r + up_ax * 0.32)
+        lsh_r = parts0.get("left_shoulder", torso_r + left_ax * 0.18 + up_ax * 0.10)
+        rsh_r = parts0.get("right_shoulder", torso_r - left_ax * 0.18 + up_ax * 0.10)
+        lelbow_r = parts0.get("left_elbow", lsh_r - up_ax * 0.26)
+        relbow_r = parts0.get("right_elbow", rsh_r - up_ax * 0.26)
+        lwrist_r = parts0.get("left_wrist", lelbow_r - up_ax * 0.24)
+        rwrist_r = parts0.get("right_wrist", relbow_r - up_ax * 0.24)
+        head_r = parts0.get("head", 0.5 * (lsh_r + rsh_r) + up_ax * 0.16)
+
+        # Auto-detect coordinate convention: MediaPipe Y-down vs synthetic Z-up
+        raw_hip = 0.5 * (track.world[:, L_HIP, :] + track.world[:, R_HIP, :])
+        raw_sh = 0.5 * (track.world[:, L_SHOULDER, :] + track.world[:, R_SHOULDER, :])
+        dy_sh = float(np.median(raw_sh[:, 1] - raw_hip[:, 1]))
+        dz_sh = float(np.median(raw_sh[:, 2] - raw_hip[:, 2]))
+        if dz_sh > 0.15 and abs(dy_sh) < 0.15:
+            # Synthetic Z-up input (x_left, y_back, z_up) -> MuJoCo (x_fwd, y_left, z_up)
+            m_to_mj = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], dtype=float)
+        else:
+            # Standard MediaPipe world (x_left, y_down, z_away) -> MuJoCo (x_fwd, y_left, z_up)
+            m_to_mj = np.array([[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]], dtype=float)
+
+        pts_mj = track.world @ m_to_mj.T
+        hip_mj = 0.5 * (pts_mj[:, L_HIP, :] + pts_mj[:, R_HIP, :])
         pts_rel = pts_mj - hip_mj[:, None, :]
         sh_rel_all = 0.5 * (pts_rel[:, L_SHOULDER, :] + pts_rel[:, R_SHOULDER, :])
 
-        # Segment-wise anatomical scaling so robot limbs track proportional human excursions
-        r_leg = 0.5 * (
-            float(np.linalg.norm(lhip_r - lfoot_r)) + float(np.linalg.norm(rhip_r - rfoot_r))
+        # Measure robot rest anatomical segment lengths directly from qpos0
+        hip_mid_r0 = 0.5 * (lhip_r + rhip_r)
+        sh_mid_r0 = 0.5 * (lsh_r + rsh_r)
+        r_hip_offset = hip_mid_r0 - pelvis0_r
+        r_pelvis_half_w = max(0.5 * float(np.linalg.norm(lhip_r - rhip_r)), 0.05)
+        r_thigh = max(
+            0.5 * (float(np.linalg.norm(lknee_r - lhip_r)) + float(np.linalg.norm(rknee_r - rhip_r))),
+            0.15,
         )
-        h_leg = 0.5 * (
-            float(np.linalg.norm(pts_rel[0, L_HIP] - pts_rel[0, L_ANKLE]))
-            + float(np.linalg.norm(pts_rel[0, R_HIP] - pts_rel[0, R_ANKLE]))
+        r_shin = max(
+            0.5 * (float(np.linalg.norm(lfoot_r - lknee_r)) + float(np.linalg.norm(rfoot_r - rknee_r))),
+            0.15,
         )
-        leg_scale = clamp(r_leg / max(h_leg, 0.3), 0.45, 1.5)
-
-        r_torso = float(np.linalg.norm(torso_r - pelvis0_r))
-        h_torso = float(np.linalg.norm(sh_rel_all[0]))
-        torso_scale = clamp(r_torso / max(h_torso, 0.2), 0.45, 1.5)
-
-        lelbow_r = parts0.get("left_elbow")
-        relbow_r = parts0.get("right_elbow")
-        lwrist_r = parts0.get("left_wrist")
-        rwrist_r = parts0.get("right_wrist")
-        if (
-            lelbow_r is not None
-            and relbow_r is not None
-            and lwrist_r is not None
-            and rwrist_r is not None
-            and float(np.linalg.norm(lwrist_r - lelbow_r)) > 0.05
-        ):
-            r_fore = 0.5 * (
-                float(np.linalg.norm(lwrist_r - lelbow_r))
-                + float(np.linalg.norm(rwrist_r - relbow_r))
-            )
-            h_fore = 0.5 * (
-                float(np.linalg.norm(pts_rel[0, L_WRIST] - pts_rel[0, L_ELBOW]))
-                + float(np.linalg.norm(pts_rel[0, R_WRIST] - pts_rel[0, R_ELBOW]))
-            )
-            arm_scale = clamp(r_fore / max(h_fore, 0.12), 0.55, 1.35)
-        else:
-            arm_scale = leg_scale
+        r_torso = max(float(np.linalg.norm(torso_r - pelvis0_r)), 0.12)
+        r_pelvis_to_sh = max(float(np.linalg.norm(sh_mid_r0 - pelvis0_r)), r_torso)
+        r_sh_half_w = max(0.5 * float(np.linalg.norm(lsh_r - rsh_r)), 0.08)
+        r_upper_arm = max(
+            0.5 * (float(np.linalg.norm(lelbow_r - lsh_r)) + float(np.linalg.norm(relbow_r - rsh_r))),
+            0.12,
+        )
+        r_forearm = max(
+            0.5 * (float(np.linalg.norm(lwrist_r - lelbow_r)) + float(np.linalg.norm(rwrist_r - relbow_r))),
+            0.10,
+        )
+        r_neck_head = max(float(np.linalg.norm(head_r - sh_mid_r0)), 0.08)
 
         # Aspect-corrected lateral & vertical root translation from image hip midpoint
-        hip_image = (track.image[:, L_HIP, :] + track.image[:, R_HIP, :]) / 2.0
+        hip_image = 0.5 * (track.image[:, L_HIP, :] + track.image[:, R_HIP, :])
         scale_m = self._metres_per_unit(track)
         aspect = float(getattr(track, "aspect", 1.0) or 1.0)
         sway = (hip_image[:, 0] - hip_image[0, 0]) * scale_m * aspect
@@ -1025,126 +1523,467 @@ class HumanoidRetargeter:
             win = min(int(self.settings.smooth_window or 7), 9)
             sway = smooth_curve(sway[:, None], window=win, poly=min(self.settings.smooth_poly, 3)).reshape(-1)
             bob = smooth_curve(bob[:, None], window=win, poly=min(self.settings.smooth_poly, 3)).reshape(-1)
-        sway = np.clip(sway, -1.5, 1.5)
+        sway = np.clip(sway, -1.8, 1.8)
+        bob = np.clip(bob, -0.45, 0.45)
         if not self.settings.keep_translation or not has_free:
             sway = sway * 0.0
             bob = bob * 0.0
 
-        d0 = mujoco.MjData(model)
+        d0 = solver._data
         d0.qpos[:] = model.qpos0
         mujoco.mj_forward(model, d0)
+        foot_geoms = self.layout.ground_geoms()
+        neutral_foot_zmin = lowest_vertex_z(model, d0, geom_ids=foot_geoms) if foot_geoms else 0.0
+        lfoot_floor_z = float(lfoot_r[2] - neutral_foot_zmin)
+        rfoot_floor_z = float(rfoot_r[2] - neutral_foot_zmin)
         pelvis_bid = solver._body_ids.get("pelvis")
         pelvis_rot0 = d0.xmat[pelvis_bid].reshape(3, 3).copy() if pelvis_bid is not None else np.eye(3)
+        torso_bid = solver._body_ids.get("torso")
+        torso_rot0 = d0.xmat[torso_bid].reshape(3, 3).copy() if torso_bid is not None else pelvis_rot0.copy()
+        lfoot_bid = solver._body_ids.get("left_foot")
+        rfoot_bid = solver._body_ids.get("right_foot")
+        lfoot_rot0 = d0.xmat[lfoot_bid].reshape(3, 3).copy() if lfoot_bid is not None else np.eye(3)
+        rfoot_rot0 = d0.xmat[rfoot_bid].reshape(3, 3).copy() if rfoot_bid is not None else np.eye(3)
 
-        idx_map = {
-            "head": NOSE,
-            "left_knee": L_KNEE,
-            "right_knee": R_KNEE,
-            "left_foot": L_ANKLE,
-            "right_foot": R_ANKLE,
-            "left_elbow": L_ELBOW,
-            "right_elbow": R_ELBOW,
-            "left_wrist": L_WRIST,
-            "right_wrist": R_WRIST,
-        }
-        scales = {
-            "torso": torso_scale,
-            "head": torso_scale,
-            "left_knee": leg_scale,
-            "right_knee": leg_scale,
-            "left_foot": leg_scale,
-            "right_foot": leg_scale,
-            "left_elbow": arm_scale,
-            "right_elbow": arm_scale,
-            "left_wrist": arm_scale,
-            "right_wrist": arm_scale,
-        }
+        def _unit(vec: np.ndarray, fallback: np.ndarray) -> np.ndarray:
+            nrm = float(np.linalg.norm(vec))
+            return vec / nrm if nrm > 1e-4 else fallback
 
-        def get_rel(ti: int, key: str) -> np.ndarray:
-            if key == "torso":
-                return sh_rel_all[ti]
-            return pts_rel[ti, idx_map[key]]
-
-        n_base = min(track.n_frames, 5)
-        rel0_map = {k: np.median([get_rel(ti, k) for ti in range(n_base)], axis=0) for k in scales}
-
-        def make_torso_rot(up_v: np.ndarray, lat_v: np.ndarray) -> np.ndarray:
-            u = up_v / max(float(np.linalg.norm(up_v)), 1e-6)
+        def _frame_from_up_lat(up_v: np.ndarray, lat_v: np.ndarray, max_yaw: float = 1.1) -> np.ndarray:
+            u = _unit(up_v, np.array([0.0, 0.0, 1.0]))
             lat_p = lat_v - float(np.dot(lat_v, u)) * u
-            ln = float(np.linalg.norm(lat_p))
-            lat_p = lat_p / ln if ln > 1e-6 else np.array([0.0, 1.0, 0.0])
-            # Bound monocular yaw noise while preserving genuine torso roll/pitch
-            yaw = clamp(math.atan2(-float(lat_p[0]), max(abs(float(lat_p[1])), 1e-6)), -0.35, 0.35)
+            lat_p = _unit(lat_p, np.array([0.0, 1.0, 0.0]))
+            yaw = clamp(math.atan2(-float(lat_p[0]), max(abs(float(lat_p[1])), 1e-6)), -max_yaw, max_yaw)
             lat_b = np.array([-math.sin(yaw), math.cos(yaw), 0.0], dtype=float)
             lat_b -= float(np.dot(lat_b, u)) * u
-            lb = float(np.linalg.norm(lat_b))
-            lat_p = lat_b / lb if lb > 1e-6 else np.array([0.0, 1.0, 0.0])
-            fwd = np.cross(lat_p, u)
-            fn = float(np.linalg.norm(fwd))
-            fwd = fwd / fn if fn > 1e-6 else np.array([1.0, 0.0, 0.0])
+            lat_p = _unit(lat_b, np.array([0.0, 1.0, 0.0]))
+            fwd = _unit(np.cross(lat_p, u), np.array([1.0, 0.0, 0.0]))
             return np.column_stack([fwd, lat_p, u])
 
-        lat0 = np.median(
-            [pts_rel[ti, L_SHOULDER] - pts_rel[ti, R_SHOULDER] for ti in range(n_base)], axis=0
+        # Compute per-frame pelvis and upper-torso canonical rotations
+        hip_lats = pts_rel[:, L_HIP, :] - pts_rel[:, R_HIP, :]
+        sh_lats = pts_rel[:, L_SHOULDER, :] - pts_rel[:, R_SHOULDER, :]
+        if track.n_frames >= 5:
+            hip_lats = smooth_curve(hip_lats, window=5, poly=2)
+            sh_lats = smooth_curve(sh_lats, window=5, poly=2)
+
+        # Mild static camera tilt baseline removal on pelvis pitch while keeping absolute yaw & limb pose
+        n_f = track.n_frames
+        med_spine = _unit(np.median(sh_rel_all, axis=0), np.array([0.0, 0.0, 1.0]))
+        tilt_pitch = clamp(math.atan2(float(med_spine[0]), max(float(med_spine[2]), 0.2)), -0.22, 0.22)
+        cp, sp = math.cos(-tilt_pitch), math.sin(-tilt_pitch)
+        r_cam_level = np.array([[cp, 0.0, sp], [0.0, 1.0, 0.0], [-sp, 0.0, cp]], dtype=float)
+
+        # Pass 1: build unpinned anatomical skeleton targets for all frames
+        pelvis_raw = np.zeros((n_f, 3), dtype=float)
+        pelvis_yaws = np.zeros(n_f, dtype=float)
+        r_pelvis_list: list[np.ndarray] = []
+        r_torso_list: list[np.ndarray] = []
+        l_hip_rel = np.zeros((n_f, 3), dtype=float)
+        r_hip_rel = np.zeros((n_f, 3), dtype=float)
+        l_knee_rel = np.zeros((n_f, 3), dtype=float)
+        r_knee_rel = np.zeros((n_f, 3), dtype=float)
+        l_foot_rel = np.zeros((n_f, 3), dtype=float)
+        r_foot_rel = np.zeros((n_f, 3), dtype=float)
+        l_foot_raw = np.zeros((n_f, 3), dtype=float)
+        r_foot_raw = np.zeros((n_f, 3), dtype=float)
+        l_sole_z = np.zeros(n_f, dtype=float)
+        r_sole_z = np.zeros(n_f, dtype=float)
+        p_rel_all = np.zeros_like(pts_rel)
+        spine_all = np.zeros((n_f, 3), dtype=float)
+
+        for ti in range(n_f):
+            p_rel = pts_rel[ti] @ r_cam_level.T
+            spine_vec = sh_rel_all[ti] @ r_cam_level.T
+            p_rel_all[ti] = p_rel
+            spine_all[ti] = spine_vec
+
+            p_pos = pelvis0_r + sway[ti] * left_ax + bob[ti] * up_ax if has_free else pelvis0_r.copy()
+            r_pel = _frame_from_up_lat(spine_vec, hip_lats[ti] @ r_cam_level.T, max_yaw=1.05)
+            r_tor = _frame_from_up_lat(spine_vec, sh_lats[ti] @ r_cam_level.T, max_yaw=1.15)
+            pelvis_raw[ti] = p_pos
+            pelvis_yaws[ti] = math.atan2(float(r_pel[1, 0]), float(r_pel[0, 0]))
+            r_pelvis_list.append(r_pel)
+            r_torso_list.append(r_tor)
+
+            hip_mid_off = R_head @ (r_pel @ (R_head.T @ r_hip_offset))
+            hip_lat_dir = _unit(p_rel[L_HIP] - p_rel[R_HIP], np.array([0.0, 1.0, 0.0]))
+            lh_o = hip_mid_off + (R_head @ hip_lat_dir) * r_pelvis_half_w
+            rh_o = hip_mid_off - (R_head @ hip_lat_dir) * r_pelvis_half_w
+
+            l_thigh_dir = _unit(p_rel[L_KNEE] - p_rel[L_HIP], np.array([0.0, 0.0, -1.0]))
+            r_thigh_dir = _unit(p_rel[R_KNEE] - p_rel[R_HIP], np.array([0.0, 0.0, -1.0]))
+            lk_o = lh_o + (R_head @ l_thigh_dir) * r_thigh
+            rk_o = rh_o + (R_head @ r_thigh_dir) * r_thigh
+
+            l_shin_dir = _unit(p_rel[L_ANKLE] - p_rel[L_KNEE], np.array([0.0, 0.0, -1.0]))
+            r_shin_dir = _unit(p_rel[R_ANKLE] - p_rel[R_KNEE], np.array([0.0, 0.0, -1.0]))
+            lf_o = lk_o + (R_head @ l_shin_dir) * r_shin
+            rf_o = rk_o + (R_head @ r_shin_dir) * r_shin
+
+            l_hip_rel[ti], r_hip_rel[ti] = lh_o, rh_o
+            l_knee_rel[ti], r_knee_rel[ti] = lk_o, rk_o
+            l_foot_rel[ti], r_foot_rel[ti] = lf_o, rf_o
+            l_foot_raw[ti] = p_pos + lf_o
+            r_foot_raw[ti] = p_pos + rf_o
+
+            # Account for heel & toe height relative to ankle for accurate sole height
+            l_ht_off = min(
+                0.0,
+                float(p_rel[L_HEEL, 2] - p_rel[L_ANKLE, 2]),
+                float(p_rel[L_FOOT, 2] - p_rel[L_ANKLE, 2]),
+            )
+            r_ht_off = min(
+                0.0,
+                float(p_rel[R_HEEL, 2] - p_rel[R_ANKLE, 2]),
+                float(p_rel[R_FOOT, 2] - p_rel[R_ANKLE, 2]),
+            )
+            l_sole_z[ti] = float(l_foot_raw[ti, 2]) + clamp(l_ht_off, -0.15, 0.0)
+            r_sole_z[ti] = float(r_foot_raw[ti, 2]) + clamp(r_ht_off, -0.15, 0.0)
+
+        # Stage 1: Two-stage Schmitt-hysteresis foot contact detection
+        foot_contact = self._detect_foot_contacts(
+            l_foot_raw,
+            r_foot_raw,
+            l_sole_z,
+            r_sole_z,
+            track.image,
+            scale_m=scale_m,
+            aspect=aspect,
+            fps=float(track.fps),
+            use_image_vel=bool(self.settings.keep_translation and has_free),
         )
-        up0 = np.median([sh_rel_all[ti] for ti in range(n_base)], axis=0)
-        r0_hum = make_torso_rot(up0, lat0)
+
+        # Stage 2: Stance-foot odometry + contiguous stance segment XY/Z/yaw pinning
+        pelvis_pos_arr = pelvis_raw.copy()
+        l_foot_pos_arr = l_foot_raw.copy()
+        r_foot_pos_arr = r_foot_raw.copy()
+        l_foot_yaw_arr = pelvis_yaws.copy()
+        r_foot_yaw_arr = pelvis_yaws.copy()
+
+        if foot_lock_enabled and n_f >= 2:
+            max_leg_reach = 0.96 * (r_thigh + r_shin)
+            max_stance_w = 1.55 * (r_thigh + r_shin)
+            l_anchor: np.ndarray | None = l_foot_raw[0, :2].copy() if foot_contact[0, 0] else None
+            r_anchor: np.ndarray | None = r_foot_raw[0, :2].copy() if foot_contact[0, 1] else None
+            l_yaw_anc = float(pelvis_yaws[0])
+            r_yaw_anc = float(pelvis_yaws[0])
+
+            # Forward odometry pass: anchor pelvis XY via stance feet + touch-down anchors
+            l_anchors_t = np.full((n_f, 2), np.nan, dtype=float)
+            r_anchors_t = np.full((n_f, 2), np.nan, dtype=float)
+            if l_anchor is not None:
+                l_anchors_t[0] = l_anchor
+            if r_anchor is not None:
+                r_anchors_t[0] = r_anchor
+
+            for ti in range(1, n_f):
+                l_on = bool(foot_contact[ti, 0])
+                r_on = bool(foot_contact[ti, 1])
+                l_prev = bool(foot_contact[ti - 1, 0])
+                r_prev = bool(foot_contact[ti - 1, 1])
+
+                # New touchdown anchors computed in the odometry-consistent frame
+                if l_on and not l_prev:
+                    cand = pelvis_pos_arr[ti - 1, :2] + l_foot_rel[ti, :2]
+                    if r_on and r_anchor is not None:
+                        sep = cand - r_anchor
+                        d_sep = float(np.linalg.norm(sep))
+                        if d_sep > max_stance_w:
+                            cand = r_anchor + sep * (max_stance_w / d_sep)
+                    l_anchor = cand
+                    l_yaw_anc = float(pelvis_yaws[ti])
+                elif not l_on:
+                    l_anchor = None
+
+                if r_on and not r_prev:
+                    cand = pelvis_pos_arr[ti - 1, :2] + r_foot_rel[ti, :2]
+                    if l_on and l_anchor is not None:
+                        sep = cand - l_anchor
+                        d_sep = float(np.linalg.norm(sep))
+                        if d_sep > max_stance_w:
+                            cand = l_anchor + sep * (max_stance_w / d_sep)
+                    r_anchor = cand
+                    r_yaw_anc = float(pelvis_yaws[ti])
+                elif not r_on:
+                    r_anchor = None
+
+                delta_sway = pelvis_raw[ti, :2] - pelvis_raw[ti - 1, :2]
+                p_sway_step = pelvis_pos_arr[ti - 1, :2] + delta_sway
+                if l_on and r_on and l_anchor is not None and r_anchor is not None:
+                    p_l = l_anchor - l_foot_rel[ti, :2]
+                    p_r = r_anchor - r_foot_rel[ti, :2]
+                    p_odom = 0.5 * (p_l + p_r)
+                    p_xy = 0.88 * p_odom + 0.12 * p_sway_step
+                elif l_on and l_anchor is not None:
+                    p_odom = l_anchor - l_foot_rel[ti, :2]
+                    p_xy = 0.88 * p_odom + 0.12 * p_sway_step
+                elif r_on and r_anchor is not None:
+                    p_odom = r_anchor - r_foot_rel[ti, :2]
+                    p_xy = 0.88 * p_odom + 0.12 * p_sway_step
+                else:
+                    p_xy = p_sway_step
+
+                # Keep pelvis gently bounded toward raw trajectory & within stance leg reach
+                p_xy = 0.96 * p_xy + 0.04 * pelvis_raw[ti, :2]
+                for anc, hip_o in ((l_anchor, l_hip_rel[ti]), (r_anchor, r_hip_rel[ti])):
+                    if anc is not None:
+                        hip_xy = p_xy + hip_o[:2]
+                        d_xy = hip_xy - anc
+                        dist = float(np.linalg.norm(d_xy))
+                        max_h = max(0.25, math.sqrt(max(max_leg_reach**2 - (0.55 * (r_thigh + r_shin)) ** 2, 0.04)))
+                        if dist > max_h:
+                            p_xy = p_xy - d_xy * ((dist - max_h) / max(dist, 1e-6))
+
+                pelvis_pos_arr[ti, :2] = p_xy
+                if l_anchor is not None:
+                    l_anchors_t[ti] = l_anchor
+                    l_foot_yaw_arr[ti] = l_yaw_anc
+                if r_anchor is not None:
+                    r_anchors_t[ti] = r_anchor
+                    r_foot_yaw_arr[ti] = r_yaw_anc
+
+            # Light smoothing on pelvis XY while keeping stance foot anchors exact
+            if n_f >= 5:
+                pelvis_pos_arr[:, :2] = smooth_curve(pelvis_pos_arr[:, :2], window=5, poly=2)
+
+            # Recompute default swing foot positions from odometry-anchored pelvis
+            for ti in range(n_f):
+                l_foot_pos_arr[ti] = pelvis_pos_arr[ti] + l_foot_rel[ti]
+                r_foot_pos_arr[ti] = pelvis_pos_arr[ti] + r_foot_rel[ti]
+                l_foot_pos_arr[ti, 2] = max(lfoot_floor_z, float(l_foot_pos_arr[ti, 2]))
+                r_foot_pos_arr[ti, 2] = max(rfoot_floor_z, float(r_foot_pos_arr[ti, 2]))
+
+            # Pin stance segments strictly to touchdown XY + floor Z, with 2-frame cosine blends on swing edges
+            for side_idx, foot_arr, anchors_t, floor_z, yaw_arr in (
+                (0, l_foot_pos_arr, l_anchors_t, lfoot_floor_z, l_foot_yaw_arr),
+                (1, r_foot_pos_arr, r_anchors_t, rfoot_floor_z, r_foot_yaw_arr),
+            ):
+                segs = self._stance_segments(foot_contact[:, side_idx])
+                for t0, t1 in segs:
+                    anc_xy = anchors_t[t0] if np.all(np.isfinite(anchors_t[t0])) else foot_arr[t0, :2].copy()
+                    anc_yaw = float(yaw_arr[t0])
+                    foot_arr[t0 : t1 + 1, :2] = anc_xy[None, :]
+                    foot_arr[t0 : t1 + 1, 2] = floor_z
+                    yaw_arr[t0 : t1 + 1] = anc_yaw
+                    # 2-frame smooth blend entering stance (swing -> pin)
+                    for k_b, w_b in ((1, 0.55), (2, 0.25)):
+                        ti_b = t0 - k_b
+                        if ti_b >= 0 and not foot_contact[ti_b, side_idx]:
+                            foot_arr[ti_b, :2] = (1.0 - w_b) * foot_arr[ti_b, :2] + w_b * anc_xy
+                            yaw_arr[ti_b] = (1.0 - w_b) * yaw_arr[ti_b] + w_b * anc_yaw
+                    # 2-frame smooth blend exiting stance (pin -> swing)
+                    for k_b, w_b in ((1, 0.55), (2, 0.25)):
+                        ti_b = t1 + k_b
+                        if ti_b < n_f and not foot_contact[ti_b, side_idx]:
+                            foot_arr[ti_b, :2] = (1.0 - w_b) * foot_arr[ti_b, :2] + w_b * anc_xy
+                            yaw_arr[ti_b] = (1.0 - w_b) * yaw_arr[ti_b] + w_b * anc_yaw
+
+            # Adjust pelvis Z on stance frames so hip-to-pinned-foot distance stays naturally reachable
+            for ti in range(n_f):
+                l_on = bool(foot_contact[ti, 0])
+                r_on = bool(foot_contact[ti, 1])
+                if not (l_on or r_on):
+                    continue
+                des_z_list: list[float] = []
+                if l_on:
+                    des_z_list.append(lfoot_floor_z - float(l_foot_rel[ti, 2]))
+                if r_on:
+                    des_z_list.append(rfoot_floor_z - float(r_foot_rel[ti, 2]))
+                if des_z_list:
+                    pelvis_pos_arr[ti, 2] = float(np.mean(des_z_list))
+            if n_f >= 5:
+                pelvis_pos_arr[:, 2] = smooth_curve(pelvis_pos_arr[:, 2:3], window=5, poly=2).reshape(-1)
+
+        # Build per-frame SE(3) targets & per-frame confidence + stance weight overrides
+        vis_arr = track.visibility if (track.visibility is not None and track.visibility.shape == (n_f, POSE_LANDMARK_COUNT)) else np.ones((n_f, POSE_LANDMARK_COUNT), dtype=float)
+
+        def _conf_scale(ti: int, lm_idx: int, floor_w: float = 0.20) -> float:
+            c = float(vis_arr[ti, lm_idx])
+            return clamp((c - 0.15) / 0.55, floor_w, 1.0)
 
         frame_targets: list[dict[str, np.ndarray]] = []
-        for ti in range(track.n_frames):
+        frame_weights: list[dict[str, float | tuple[float, float]]] = []
+        for ti in range(n_f):
             targets: dict[str, np.ndarray] = {}
-            pelvis_pos = pelvis0_r + sway[ti] * left_ax + bob[ti] * up_ax if has_free else pelvis0_r.copy()
-            r_hum = make_torso_rot(sh_rel_all[ti], pts_rel[ti, L_SHOULDER] - pts_rel[ti, R_SHOULDER])
-            delta_rot = r_hum @ r0_hum.T
-            rot_target = R_head @ delta_rot @ R_head.T @ pelvis_rot0
-            se3 = np.eye(4, dtype=float)
-            se3[:3, :3] = rot_target
-            se3[:3, 3] = pelvis_pos
-            targets["pelvis"] = se3
-            for key, sc in scales.items():
-                if key not in solver._body_ids:
-                    continue
-                delta = R_head @ (get_rel(ti, key) - rel0_map[key]) * sc
-                targets[key] = pelvis_pos + (parts0[key] - pelvis0_r) + delta
-            frame_targets.append(targets)
+            weights: dict[str, float | tuple[float, float]] = {}
+            p_rel = p_rel_all[ti]
+            spine_vec = spine_all[ti]
+            pelvis_pos = pelvis_pos_arr[ti]
+            r_pelvis_hum = r_pelvis_list[ti]
+            r_torso_hum = r_torso_list[ti]
 
-        ik_res = solver.solve_track(model.qpos0, frame_targets)
+            pelvis_rot_t = R_head @ r_pelvis_hum @ R_head.T @ pelvis_rot0
+            torso_rot_t = R_head @ r_torso_hum @ R_head.T @ torso_rot0
+
+            se3_p = np.eye(4, dtype=float)
+            se3_p[:3, :3] = pelvis_rot_t
+            se3_p[:3, 3] = pelvis_pos
+            targets["pelvis"] = se3_p
+
+            # Leg targets: keep knees geometrically consistent with pinned stance feet
+            l_foot_t = l_foot_pos_arr[ti]
+            r_foot_t = r_foot_pos_arr[ti]
+            l_foot_unpinned = pelvis_pos + l_foot_rel[ti]
+            r_foot_unpinned = pelvis_pos + r_foot_rel[ti]
+            l_knee_t = pelvis_pos + l_knee_rel[ti] + 0.5 * (l_foot_t - l_foot_unpinned)
+            r_knee_t = pelvis_pos + r_knee_rel[ti] + 0.5 * (r_foot_t - r_foot_unpinned)
+
+            # Upper-body targets
+            spine_dir = _unit(spine_vec, np.array([0.0, 0.0, 1.0]))
+            torso_pos_t = pelvis_pos + (R_head @ spine_dir) * r_torso
+            sh_mid_t = pelvis_pos + (R_head @ spine_dir) * r_pelvis_to_sh
+
+            sh_lat_dir = _unit(p_rel[L_SHOULDER] - p_rel[R_SHOULDER], np.array([0.0, 1.0, 0.0]))
+            l_sh_t = sh_mid_t + (R_head @ sh_lat_dir) * r_sh_half_w
+            r_sh_t = sh_mid_t - (R_head @ sh_lat_dir) * r_sh_half_w
+
+            l_ua_dir = _unit(p_rel[L_ELBOW] - p_rel[L_SHOULDER], np.array([0.0, 0.0, -1.0]))
+            r_ua_dir = _unit(p_rel[R_ELBOW] - p_rel[R_SHOULDER], np.array([0.0, 0.0, -1.0]))
+            l_elbow_t = l_sh_t + (R_head @ l_ua_dir) * r_upper_arm
+            r_elbow_t = r_sh_t + (R_head @ r_ua_dir) * r_upper_arm
+
+            l_fa_dir = _unit(p_rel[L_WRIST] - p_rel[L_ELBOW], np.array([0.0, 0.0, -1.0]))
+            r_fa_dir = _unit(p_rel[R_WRIST] - p_rel[R_ELBOW], np.array([0.0, 0.0, -1.0]))
+            l_wrist_t = l_elbow_t + (R_head @ l_fa_dir) * r_forearm
+            r_wrist_t = r_elbow_t + (R_head @ r_fa_dir) * r_forearm
+
+            head_dir = _unit(p_rel[NOSE] - spine_vec, np.array([0.0, 0.0, 1.0]))
+            head_t = sh_mid_t + (R_head @ head_dir) * r_neck_head
+
+            # Foot soles stay level with the ground, locking yaw on stance segments
+            cy_l, sy_l = math.cos(float(l_foot_yaw_arr[ti])), math.sin(float(l_foot_yaw_arr[ti]))
+            r_yaw_l = np.array([[cy_l, -sy_l, 0.0], [sy_l, cy_l, 0.0], [0.0, 0.0, 1.0]], dtype=float)
+            lfoot_se3 = np.eye(4, dtype=float)
+            lfoot_se3[:3, :3] = R_head @ r_yaw_l @ R_head.T @ lfoot_rot0
+            lfoot_se3[:3, 3] = l_foot_t
+
+            cy_r, sy_r = math.cos(float(r_foot_yaw_arr[ti])), math.sin(float(r_foot_yaw_arr[ti]))
+            r_yaw_r = np.array([[cy_r, -sy_r, 0.0], [sy_r, cy_r, 0.0], [0.0, 0.0, 1.0]], dtype=float)
+            rfoot_se3 = np.eye(4, dtype=float)
+            rfoot_se3[:3, :3] = R_head @ r_yaw_r @ R_head.T @ rfoot_rot0
+            rfoot_se3[:3, 3] = r_foot_t
+
+            torso_se3 = np.eye(4, dtype=float)
+            torso_se3[:3, :3] = torso_rot_t
+            torso_se3[:3, 3] = torso_pos_t
+
+            cand_targets: dict[str, np.ndarray] = {
+                "torso": torso_se3,
+                "head": head_t,
+                "left_knee": l_knee_t,
+                "right_knee": r_knee_t,
+                "left_foot": lfoot_se3,
+                "right_foot": rfoot_se3,
+                "left_shoulder": l_sh_t,
+                "right_shoulder": r_sh_t,
+                "left_elbow": l_elbow_t,
+                "right_elbow": r_elbow_t,
+                "left_wrist": l_wrist_t,
+                "right_wrist": r_wrist_t,
+            }
+            for k, val in cand_targets.items():
+                if k in solver._body_ids:
+                    targets[k] = val
+
+            # Per-frame confidence weighting + stance foot IK pinning weight boost
+            weights["head"] = _conf_scale(ti, NOSE, 0.25)
+            weights["left_shoulder"] = _conf_scale(ti, L_SHOULDER, 0.35)
+            weights["right_shoulder"] = _conf_scale(ti, R_SHOULDER, 0.35)
+            weights["left_elbow"] = _conf_scale(ti, L_ELBOW, 0.20)
+            weights["right_elbow"] = _conf_scale(ti, R_ELBOW, 0.20)
+            weights["left_wrist"] = _conf_scale(ti, L_WRIST, 0.15)
+            weights["right_wrist"] = _conf_scale(ti, R_WRIST, 0.15)
+            weights["left_knee"] = _conf_scale(ti, L_KNEE, 0.30)
+            weights["right_knee"] = _conf_scale(ti, R_KNEE, 0.30)
+
+            l_stance = bool(foot_lock_enabled and foot_contact[ti, 0])
+            r_stance = bool(foot_lock_enabled and foot_contact[ti, 1])
+            if l_stance:
+                weights["left_foot"] = (32.0, 6.0)
+            else:
+                weights["left_foot"] = _conf_scale(ti, L_ANKLE, 0.25)
+            if r_stance:
+                weights["right_foot"] = (32.0, 6.0)
+            else:
+                weights["right_foot"] = _conf_scale(ti, R_ANKLE, 0.25)
+            if l_stance and r_stance:
+                weights["pelvis"] = (5.0, 4.5)
+            elif l_stance or r_stance:
+                weights["pelvis"] = (6.0, 4.8)
+
+            frame_targets.append(targets)
+            frame_weights.append(weights)
+
+        ik_res = solver.solve_track(model.qpos0, frame_targets, frame_weights=frame_weights)
         qpos_ik = ik_res.qpos.copy()
 
-        # Mild temporal smoothing (window=5, poly=2) preserves crisp snap stops while removing IK jitter
-        if track.n_frames >= 5:
-            if has_free:
-                adr = self.layout.free_qpos_adr
-                qpos_ik[:, adr : adr + 2] = smooth_curve(
-                    qpos_ik[:, adr : adr + 2], window=5, poly=2
-                )
+        # Light temporal smoothing on upper-body joints only so pinned stance legs stay crisp
+        if n_f >= 5:
+            leg_tokens = ("hip", "knee", "ankle", "foot")
             for name in self.layout.raw:
                 j = self.layout.names[name]
                 if int(model.jnt_type[j]) in (
                     int(mujoco.mjtJoint.mjJNT_HINGE),
                     int(mujoco.mjtJoint.mjJNT_SLIDE),
                 ):
+                    if foot_lock_enabled and any(tok in name.lower() for tok in leg_tokens):
+                        continue
                     qadr = self.layout.qpos_adr[j]
                     qpos_ik[:, qadr : qadr + 1] = smooth_curve(
                         qpos_ik[:, qadr : qadr + 1], window=5, poly=2
                     )
 
-        for ti in range(track.n_frames):
-            q_row = clip_qpos_to_limits(model, qpos_ik[ti])
-            if has_free:
-                q_row = ground_align_qpos(model, q_row, neutral_z_offset=0.0)
-            qpos_ik[ti] = clip_qpos_to_limits(model, q_row)
+        for ti in range(n_f):
+            qpos_ik[ti] = clip_qpos_to_limits(model, qpos_ik[ti])
+
+        # Foot-only ground calibration: calibrate z_floor from stance foot geoms only,
+        # clamping penetration without pulling airborne/jump frames down to the floor.
+        if has_free and foot_geoms:
+            adr = self.layout.free_qpos_adr
+            foot_min_z = np.empty(n_f, dtype=float)
+            for ti in range(n_f):
+                solver._data.qpos[:] = qpos_ik[ti]
+                mujoco.mj_forward(model, solver._data)
+                foot_min_z[ti] = lowest_vertex_z(model, solver._data, geom_ids=foot_geoms)
+            any_stance = (foot_contact[:, 0] == 1) | (foot_contact[:, 1] == 1)
+            z_floor = (
+                float(np.median(foot_min_z[any_stance]))
+                if np.any(any_stance)
+                else float(np.percentile(foot_min_z, 10))
+            )
+            qpos_ik[:, adr + 2] -= z_floor
+            pen = foot_min_z - z_floor
+            penetrating = pen < 0.0
+            if np.any(penetrating):
+                qpos_ik[penetrating, adr + 2] += -pen[penetrating]
+
+        # Residual stance-foot anchor polish + honest foot-skating measurement (mm/s)
+        foot_skating_mm_s = self._apply_foot_contact_lock(
+            qpos_ik,
+            solver=solver,
+            fps=float(track.fps),
+            enabled=foot_lock_enabled,
+            foot_contact=foot_contact,
+        )
+
+        # Re-evaluate final per-frame self-collisions after ground calibration & contact lock
+        self_cols = np.zeros(n_f, dtype=np.int32)
+        for ti in range(n_f):
+            qpos_ik[ti] = clip_qpos_to_limits(model, qpos_ik[ti])
+            self_cols[ti] = int(solver.count_self_collisions(qpos_ik[ti]))
+        self_collision_rate = float(np.mean(self_cols > 0)) if n_f else 0.0
 
         if has_free:
             adr = self.layout.free_qpos_adr
-            for ti in range(1, track.n_frames):
+            for ti in range(1, n_f):
                 if float(np.dot(qpos_ik[ti, adr + 3 : adr + 7], qpos_ik[ti - 1, adr + 3 : adr + 7])) < 0:
                     qpos_ik[ti, adr + 3 : adr + 7] *= -1.0
             root_xyz = qpos_ik[:, adr : adr + 3].copy()
             root_quat = qpos_ik[:, adr + 3 : adr + 7].copy()
         else:
-            root_xyz = np.zeros((track.n_frames, 3), dtype=float)
-            root_quat = np.tile(self.neutral_root_quat, (track.n_frames, 1))
+            root_xyz = np.zeros((n_f, 3), dtype=float)
+            root_quat = np.tile(self.neutral_root_quat, (n_f, 1))
 
         joint_names = [
             n
@@ -1152,12 +1991,28 @@ class HumanoidRetargeter:
             if int(model.jnt_type[self.layout.names[n]])
             in (int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE))
         ]
-        angles = np.zeros((track.n_frames, len(joint_names)), dtype=float)
+        angles = np.zeros((n_f, len(joint_names)), dtype=float)
+        limit_hits = 0
+        limit_total = 0
         for c, name in enumerate(joint_names):
-            angles[:, c] = qpos_ik[:, self.layout.qpos_adr[self.layout.names[name]]]
+            j = self.layout.names[name]
+            col = qpos_ik[:, self.layout.qpos_adr[j]]
+            angles[:, c] = col
+            if int(model.jnt_limited[j]) == 1:
+                lo, hi = self.layout.ranges[j]
+                span = max(hi - lo, 1e-6)
+                margin = 0.02 * span
+                limit_hits += int(np.sum((col <= lo + margin) | (col >= hi - margin)))
+                limit_total += int(col.size)
+        limit_hit_rate = float(limit_hits / max(limit_total, 1))
         if not np.all(np.isfinite(angles)):
             angles = np.nan_to_num(angles, nan=0.0, posinf=0.0, neginf=0.0)
             self.warnings.append("检测到 NaN 关节角，已置零")
+        frame_err_m = (
+            ik_res.frame_errs.copy()
+            if ik_res.frame_errs is not None
+            else np.full(n_f, float(ik_res.mean_joint_err), dtype=float)
+        )
         return RetargetResult(
             model_id=self.model_id,
             joint_names=joint_names,
@@ -1168,7 +2023,89 @@ class HumanoidRetargeter:
             warnings=list(dict.fromkeys(self.warnings)),
             ik_backend=ik_res.backend,
             mean_joint_err=float(ik_res.mean_joint_err),
+            foot_skating_mm_s=foot_skating_mm_s,
+            limit_hit_rate=limit_hit_rate,
+            pose_backend=str(getattr(self.settings, "pose_backend", "mediapipe_heavy")),
+            self_collision_rate=self_collision_rate,
+            foot_contact=foot_contact,
+            frame_err_m=frame_err_m,
+            self_collisions=self_cols,
         )
+
+    def _apply_foot_contact_lock(
+        self,
+        qpos_ik: np.ndarray,
+        *,
+        solver: Any,
+        fps: float,
+        enabled: bool = True,
+        foot_contact: np.ndarray | None = None,
+    ) -> float:
+        """Remove tiny residual stance-foot XY drift and return honest residual skating (mm/s)."""
+        import mujoco
+
+        n = qpos_ik.shape[0]
+        lbid = solver._body_ids.get("left_foot")
+        rbid = solver._body_ids.get("right_foot")
+        if n < 3 or (lbid is None and rbid is None):
+            return 0.0
+        model = self.layout.model
+        d = getattr(solver, "_data", None) or mujoco.MjData(model)
+        dt = 1.0 / max(fps, 1.0)
+
+        def _measure_feet() -> tuple[np.ndarray, np.ndarray]:
+            lp = np.zeros((n, 3), dtype=float)
+            rp = np.zeros((n, 3), dtype=float)
+            for i in range(n):
+                d.qpos[:] = qpos_ik[i]
+                mujoco.mj_forward(model, d)
+                if lbid is not None:
+                    lp[i] = d.xpos[lbid]
+                if rbid is not None:
+                    rp[i] = d.xpos[rbid]
+            return lp, rp
+
+        lp, rp = _measure_feet()
+        if enabled and self.layout.free_qpos_adr is not None:
+            adr = self.layout.free_qpos_adr
+            z_base_l = float(np.percentile(lp[:, 2], 10)) if lbid is not None else 999.0
+            z_base_r = float(np.percentile(rp[:, 2], 10)) if rbid is not None else 999.0
+            corr_xy = np.zeros((n, 2), dtype=float)
+            cum_shift = np.zeros(2, dtype=float)
+            has_fc = foot_contact is not None and foot_contact.shape == (n, 2)
+            for i in range(1, n):
+                if has_fc:
+                    l_planted = bool(lbid is not None and foot_contact[i, 0] and foot_contact[i - 1, 0])
+                    r_planted = bool(rbid is not None and foot_contact[i, 1] and foot_contact[i - 1, 1])
+                else:
+                    lv = (lp[i, :2] - lp[i - 1, :2]) / dt if lbid is not None else np.zeros(2)
+                    rv = (rp[i, :2] - rp[i - 1, :2]) / dt if rbid is not None else np.zeros(2)
+                    l_planted = bool(lbid is not None and lp[i, 2] <= z_base_l + 0.035 and float(np.linalg.norm(lv)) < 0.25)
+                    r_planted = bool(rbid is not None and rp[i, 2] <= z_base_r + 0.035 and float(np.linalg.norm(rv)) < 0.25)
+                if l_planted and r_planted:
+                    drift = 0.5 * ((lp[i, :2] - lp[i - 1, :2]) + (rp[i, :2] - rp[i - 1, :2]))
+                    cum_shift -= 0.90 * drift
+                elif l_planted:
+                    cum_shift -= 0.95 * (lp[i, :2] - lp[i - 1, :2])
+                elif r_planted:
+                    cum_shift -= 0.95 * (rp[i, :2] - rp[i - 1, :2])
+                else:
+                    cum_shift *= 0.96
+                cum_shift = np.clip(cum_shift, -0.45, 0.45)
+                corr_xy[i] = cum_shift
+            qpos_ik[:, adr : adr + 2] += corr_xy
+            lp, rp = _measure_feet()
+
+        # Measure residual skating speed (mm/s) of the planted (floor-level) foot
+        speeds: list[float] = []
+        z_floor_l = float(np.percentile(lp[:, 2], 15)) + 0.03 if lbid is not None else -1.0
+        z_floor_r = float(np.percentile(rp[:, 2], 15)) + 0.03 if rbid is not None else -1.0
+        for i in range(1, n):
+            if lbid is not None and lp[i, 2] <= z_floor_l and lp[i - 1, 2] <= z_floor_l:
+                speeds.append(float(np.linalg.norm(lp[i, :2] - lp[i - 1, :2])) / dt * 1000.0)
+            if rbid is not None and rp[i, 2] <= z_floor_r and rp[i - 1, 2] <= z_floor_r:
+                speeds.append(float(np.linalg.norm(rp[i, :2] - rp[i - 1, :2])) / dt * 1000.0)
+        return float(np.median(speeds)) if speeds else 0.0
 
     # -- root trajectory ---------------------------------------------------
     def _metres_per_unit(self, track: PoseTrack) -> float:
@@ -1185,9 +2122,12 @@ class HumanoidRetargeter:
         shoulder_i = (track.image[:, L_SHOULDER, :2] + track.image[:, R_SHOULDER, :2]) / 2.0
         hip_i = (track.image[:, L_HIP, :2] + track.image[:, R_HIP, :2]) / 2.0
         torso_i = np.linalg.norm(shoulder_i - hip_i, axis=1)
-        ratio = torso_m / np.maximum(torso_i, 1e-6)
-        finite = ratio[np.isfinite(ratio) & (ratio > 1e-4)]
-        return float(np.median(finite)) if finite.size else 2.0
+        valid_i = np.isfinite(torso_i) & (torso_i > 1e-3) & np.isfinite(torso_m) & (torso_m > 1e-3)
+        if not np.any(valid_i):
+            return 2.0
+        ratio = torso_m[valid_i] / torso_i[valid_i]
+        ratio = ratio[np.isfinite(ratio) & (ratio > 0.1) & (ratio < 20.0)]
+        return float(np.median(ratio)) if ratio.size else 2.0
 
     def _root_trajectory(self, track: PoseTrack, chans: list[dict[str, Any]]) -> tuple[np.ndarray, np.ndarray]:
         import mujoco
@@ -1336,9 +2276,28 @@ class TrajectoryData:
         return float(self.timestamps[-1]) if self.timestamps.size else 0.0
 
 
+def compute_qvel(model: Any, qpos: np.ndarray, timestep: float) -> np.ndarray:
+    """Compute exact generalized velocities of shape ``(n_steps, model.nv)`` via ``mj_differentiatePos``."""
+    import mujoco
+
+    n_steps = int(qpos.shape[0])
+    nv = int(model.nv)
+    qvel = np.zeros((n_steps, nv), dtype=np.float64)
+    if n_steps < 2 or nv == 0:
+        return qvel
+    dt = max(float(timestep), 1e-6)
+    dq = np.zeros(nv, dtype=np.float64)
+    for k in range(n_steps - 1):
+        mujoco.mj_differentiatePos(model, dq, dt, qpos[k], qpos[k + 1])
+        qvel[k] = dq
+    qvel[-1] = qvel[-2]
+    np.nan_to_num(qvel, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+    return qvel
+
+
 def build_trajectory(model_id: str, result: RetargetResult, layout: HumanoidLayout | None = None,
                      fps: float = 30.0) -> TrajectoryData:
-    """Sample qpos at the model timestep and derive qvel + ctrl."""
+    """Sample qpos at the model timestep and derive exact ``(n_steps, nv)`` qvel + ctrl."""
     import mujoco
 
     from studio.retarget.ik_solver import clip_qpos_to_limits, lowest_vertex_z
@@ -1359,28 +2318,48 @@ def build_trajectory(model_id: str, result: RetargetResult, layout: HumanoidLayo
         qpos[:, k] = np.interp(step_times, src_times, qpos_frames[:, k])
     # free-joint quaternion must not be linearly interpolated: renormalise and
     # fix sign flips so the body does not tumble
+    foot_geoms = layout.ground_geoms()
+    probe_data = mujoco.MjData(model)
+    probe_idx = np.unique(np.linspace(0, n_steps - 1, min(n_steps, 120)).round().astype(int))
     if layout.free_qpos_adr is not None:
         adr = layout.free_qpos_adr
         for k in range(1, n_steps):
             if float(np.dot(qpos[k, adr + 3:adr + 7], qpos[k - 1, adr + 3:adr + 7])) < 0:
                 qpos[k, adr + 3:adr + 7] *= -1.0
         norms = np.linalg.norm(qpos[:, adr + 3:adr + 7], axis=1, keepdims=True)
+        bad_q = (~np.isfinite(norms[:, 0])) | (norms[:, 0] <= 1e-9)
+        if np.any(bad_q):
+            qpos[bad_q, adr + 3:adr + 7] = np.array([1.0, 0.0, 0.0, 0.0], dtype=float)
+            norms = np.linalg.norm(qpos[:, adr + 3:adr + 7], axis=1, keepdims=True)
         qpos[:, adr + 3:adr + 7] /= np.where(norms > 1e-9, norms, 1.0)
-        # Re-ground using exact mesh/geom lowest vertex z across sampled keyframes
-        probe_idx = np.unique(np.linspace(0, n_steps - 1, min(n_steps, 120)).round().astype(int))
-        probe_dz = np.empty(len(probe_idx), dtype=float)
-        probe_data = mujoco.MjData(model)
+        # Foot-only ground calibration: calibrate static floor bias from stance foot geoms
+        # and clamp penetration (foot_min_z >= 0) without pulling airborne/jump frames down.
+        probe_foot_z = np.empty(len(probe_idx), dtype=float)
         for pi, k in enumerate(probe_idx):
             probe_data.qpos[:] = qpos[k]
             mujoco.mj_forward(model, probe_data)
-            probe_dz[pi] = -lowest_vertex_z(model, probe_data)
-        qpos[:, adr + 2] += np.interp(np.arange(n_steps), probe_idx, probe_dz)
+            probe_foot_z[pi] = lowest_vertex_z(model, probe_data, geom_ids=foot_geoms or None)
+        fc = getattr(result, "foot_contact", None)
+        if fc is not None and len(fc) == qpos_frames.shape[0] and len(src_times) > 0:
+            src_idx_probe = np.clip(np.searchsorted(src_times, step_times[probe_idx], side="right") - 1, 0, len(fc) - 1)
+            stance_probe = (fc[src_idx_probe, 0] > 0) | (fc[src_idx_probe, 1] > 0)
+            z_bias = (
+                float(np.median(probe_foot_z[stance_probe]))
+                if np.any(stance_probe)
+                else float(np.percentile(probe_foot_z, 10))
+            )
+        else:
+            z_bias = float(np.percentile(probe_foot_z, 10))
+        if abs(z_bias) > 1e-4:
+            qpos[:, adr + 2] -= z_bias
+            probe_foot_z -= z_bias
+        pen_dz = np.maximum(0.0, -probe_foot_z)
+        if np.any(pen_dz > 0.0):
+            qpos[:, adr + 2] += np.interp(np.arange(n_steps), probe_idx, pen_dz)
     for k in range(n_steps):
         qpos[k] = clip_qpos_to_limits(model, qpos[k])
-    qvel = np.gradient(qpos, timestep, axis=0) if n_steps > 1 else np.zeros_like(qpos)
-    if layout.free_qpos_adr is not None:
-        adr = layout.free_qpos_adr
-        qvel[:, adr + 3:adr + 7] = 0.0
+    np.nan_to_num(qpos, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+    qvel = compute_qvel(model, qpos, timestep)
     ctrl = np.zeros((n_steps, model.nu))
     for name, act in layout.actuator_joint.items():
         j = layout.names.get(name)
@@ -1390,14 +2369,12 @@ def build_trajectory(model_id: str, result: RetargetResult, layout: HumanoidLayo
         lo_c = float(model.actuator_ctrlrange[act, 0])
         hi_c = float(model.actuator_ctrlrange[act, 1])
         ctrl[:, act] = np.clip(qpos[:, adr], lo_c, hi_c)
-    # ground clearance probe
-    data = mujoco.MjData(model)
-    probe_idx = np.unique(np.linspace(0, n_steps - 1, min(n_steps, 120)).round().astype(int))
+    # Foot-only ground clearance probe
     probe_clr = np.empty(len(probe_idx), dtype=float)
     for pi, k in enumerate(probe_idx):
-        data.qpos[:] = qpos[k]
-        mujoco.mj_forward(model, data)
-        probe_clr[pi] = lowest_vertex_z(model, data)
+        probe_data.qpos[:] = qpos[k]
+        mujoco.mj_forward(model, probe_data)
+        probe_clr[pi] = lowest_vertex_z(model, probe_data, geom_ids=foot_geoms or None)
     clearance = np.interp(np.arange(n_steps), probe_idx, probe_clr)
     joint_positions = {}
     for name in result.joint_names:
@@ -1419,6 +2396,7 @@ def retarget_video(
     settings = settings or VideoRetargetSettings()
     extraction = extract_pose_from_video(
         video_path,
+        pose_backend=getattr(settings, "pose_backend", "mediapipe_heavy"),
         progress=(lambda f, msg: progress(0.08 + 0.52 * f, msg)) if progress else None,
     )
     if progress:

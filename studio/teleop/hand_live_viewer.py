@@ -35,7 +35,7 @@ from .hand_tracker import HandTracker, TrackerConfig, draw_landmarks_2d, pick_ca
 
 def _reexec_under_mjpython(argv: list[str]) -> None:
     """macOS: MuJoCo viewer needs mjpython (Cocoa main thread)."""
-    if platform.system() != "Darwin" or os.environ.get("ROBOTERA_MJPYTHON"):
+    if platform.system() != "Darwin" or os.environ.get("MUJOLAB_MJPYTHON") or os.environ.get("ROBOTERA_MJPYTHON"):
         return
     if os.environ.get("MJPYTHON_BIN"):
         return
@@ -43,7 +43,7 @@ def _reexec_under_mjpython(argv: list[str]) -> None:
     if not mjpython.exists():
         raise SystemExit(f"未找到 mjpython: {mjpython}")
     env_set = list(argv)
-    os.environ["ROBOTERA_MJPYTHON"] = "1"
+    os.environ["MUJOLAB_MJPYTHON"] = "1"
     os.execv(str(mjpython), [str(mjpython), "-m", "studio.teleop.hand_live_viewer", *env_set])
 
 

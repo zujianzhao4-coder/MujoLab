@@ -1,4 +1,4 @@
-# WORKFLOW — 06_MuJoCo仿真 扩展工作流（手部模仿 / 视频动作重定向 / FastAPI 控制台）
+# WORKFLOW — MujoLab 扩展工作流（手部模仿 / 视频动作重定向 / FastAPI 控制台）
 
 本文记录本目录新增能力（依赖安装、手部重定向、视频姿态提取与动作烧录、双模式回放、后端接口、测试）
 的标准操作步骤与排障流程。日常运维改这里即可，不需要翻代码。
@@ -35,7 +35,7 @@
 ## 1. 依赖安装（唯一可复现的组合）
 
 ```bash
-cd "$(dirname "$0")"                     # 06_MuJoCo仿真
+cd "$(dirname "$0")"                     # <repo-root>
 ./.venv/bin/python -m pip install -r requirements.txt
 ```
 
@@ -166,20 +166,20 @@ PY
 排障：
 
 * 后台任务失败 → `GET /api/motions/jobs/{job_id}` 的 `error` 字段即原始异常（`类型: 消息`）。
-* `WebSocket` 立即断开 → 检查 `ROBOTERA_WS_DEBUG=1` 启动日志；已知历史原因是静态挂载抢占了 `/ws/*`，
+* `WebSocket` 立即断开 → 检查 `MUJOLAB_WS_DEBUG=1` 启动日志；已知历史原因是静态挂载抢占了 `/ws/*`，
   现改为静态资源挂在 `/static`，`/` 显式返回 `web/index.html`。
 * 子进程（3D 窗口）PID 可在 `/api/health` 的 `children` 查看；被强行关闭后该列表自动清理。
 
 ---
 
-## 4.1 桌面应用「Robotera 仿真实验室.app」
+## 4.1 桌面应用「MujoLab.app」
 
-双击 `Robotera 仿真实验室.app`（或在终端 `open "$HOME/Desktop/Robotera/06_MuJoCo仿真/Robotera 仿真实验室.app"`）
+双击 `MujoLab.app`（或在终端 `open "./MujoLab.app"`）
 即打开完整控制台。启动链路：
 
-1. `Contents/MacOS/RoboteraMuJoCoStudio`（原生 Mach-O，arm64 + x86_64）解析项目目录：
+1. `Contents/MacOS/MujoLab`（原生 Mach-O，arm64 + x86_64）解析项目目录：
    先自 bundle 向上最多 4 层找 `run_sim.py`（bundle 就在项目根内也能命中），再试环境变量
-   `ROBOTERA_PROJECT_ROOT`，最后回退 `$HOME/Desktop/Robotera/06_MuJoCo仿真`；
+   `MUJOLAB_PROJECT_ROOT`（兼容 `ROBOTERA_PROJECT_ROOT`），最后回退 `$HOME/MujoLab`；
    进入项目目录并把 `stdout/stderr` 追加到 `logs/desktop_app.log`；
    **随后按 `logs/desktop_app.pid` 终止上一版进程**（SIGTERM，1.5 s 未退出则 SIGKILL），
    再 `exec <项目>/.venv/bin/python -m src.desktop_app`（**不是** `mjpython`：窗口由 pywebview 负责，3D 窗口才走 `mjpython`）。
@@ -198,22 +198,22 @@ PY
 
 # 重建原生启动器（arm64 + x86_64）
 clang -O2 -Wall -Wextra -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 \
-  -o "Robotera 仿真实验室.app/Contents/MacOS/RoboteraMuJoCoStudio" scripts/app_launcher.c
+  -o "MujoLab.app/Contents/MacOS/MujoLab" app/app_launcher.c
 
 # 校验包结构 + 清 xattr + adhoc 重签（顺序不能颠倒：先清属性再签，否则报 detritus）
-plutil -lint "Robotera 仿真实验室.app/Contents/Info.plist"
-xattr -cr "Robotera 仿真实验室.app"
-codesign --force --deep --sign - "Robotera 仿真实验室.app"
-codesign --verify --deep --strict --verbose=2 "Robotera 仿真实验室.app"   # 期望 exit 0
-lipo -archs "Robotera 仿真实验室.app/Contents/MacOS/RoboteraMuJoCoStudio" # 期望 x86_64 arm64
+plutil -lint "MujoLab.app/Contents/Info.plist"
+xattr -cr "MujoLab.app"
+codesign --force --deep --sign - "MujoLab.app"
+codesign --verify --deep --strict --verbose=2 "MujoLab.app"   # 期望 exit 0
+lipo -archs "MujoLab.app/Contents/MacOS/MujoLab" # 期望 x86_64 arm64
 
 # 冒烟测试后端链路（只开服务 + 等 /api/health 就绪 + 停掉，不建窗口）
 ./.venv/bin/python -c "from src.desktop_app import DesktopServer, find_free_port, wait_for_health; port = find_free_port(); srv = DesktopServer(port); srv.start(); print('health ok:', bool(wait_for_health(port, 40))); srv.stop()"
 ```
 
-包内固定字段：`CFBundleIdentifier=com.robotera.mujoco-studio`、`CFBundleShortVersionString=1.0.0`、
+包内固定字段：`CFBundleIdentifier=dev.mujolab.app`、`CFBundleShortVersionString=2.0.0`、
 `NSHighResolutionCapable=true`、`LSMinimumSystemVersion=13.0`、`LSMultipleInstancesProhibited=true`、
-`NSCameraUsageDescription="Robotera 仿真实验室需要访问摄像头以实现实时手部追踪与灵巧手控制。"`。
+`NSCameraUsageDescription="MujoLab 需要访问摄像头以实现实时手部追踪与灵巧手控制。"`。
 `LSMultipleInstancesProhibited=true` 只禁止 LaunchServices 再开第二个 bundle 实例，**不**覆盖
 `python -m src.desktop_app` 这类直接启动，所以真正的单实例保证由下面的 PID 接管负责。
 
@@ -260,7 +260,7 @@ macOS 会作废它此前拿到的「完全磁盘访问/桌面文件夹」授权�
 
 桌面同步（iCloud `com.apple.fileprovider`）会在运行后重新给 bundle 贴 `com.apple.FinderInfo`，此时
 `codesign --verify` 会报 `resource fork, Finder information, or similar detritus not allowed`。
-处置：`xattr -dr com.apple.FinderInfo "Robotera 仿真实验室.app"` 后重新 `codesign --verify --deep --strict`
+处置：`xattr -dr com.apple.FinderInfo "MujoLab.app"` 后重新 `codesign --verify --deep --strict`
 即可（不必重签，签名本身没坏）。
 
 3D 子进程在 `.app` 环境下的稳定性处理（`AppState.launch_child`）：
@@ -309,10 +309,10 @@ macOS 会作废它此前拿到的「完全磁盘访问/桌面文件夹」授权�
 5. **XHAND1 Pro-U 无关节执行器**：手部回放/预览均以运动学方式驱动，不依赖 `ctrl`。
 6. `motions/` 里当前只保留 2 个干净演示包（L7 / G1 的闪身步），测试生成的临时动作均在临时目录内。
 7. **从 Finder / `open` 首次启动可能需要一次「文件访问」授权**：`.app` 由 launchd 拉起时，macOS 的隐私层会先
-   拦截项目目录（`~/Desktop/Robotera/06_MuJoCo仿真`）内的文件读取，直到系统弹出「允许访问桌面文件夹」并在
+   拦截位于 `~/Desktop` 下项目目录内的文件读取，直到系统弹出「允许访问桌面文件夹」并在
    屏幕上点击「允许」。在**屏幕已解锁**的正常桌面会话里这就是一次点击；若用户远程/无人值守启动，进程会停在
    那个授权弹窗上等待。排查方法：`logs/desktop_app.log` 只有启动器的 `[launcher] starting ...` 行、没有
-   `robotera.desktop` 的启动行，且 `sample <pid>` 停在 `dyld ... getCWD` 或 `NSAlert runModal`。
+   `mujolab.desktop` 的启动行，且 `sample <pid>` 停在 `dyld ... getCWD` 或 `NSAlert runModal`。
    授权后（或改在终端里直接 `./.venv/bin/python -m src.desktop_app`，终端继承的授权不受此限制）即可正常打开。
    这也是「必须在真实桌面上做人工点验」的唯一技术原因。
 8. **摄像头偶发全黑**：同一台机器上 Studio Display / MacBook Pro 相机可能被其它应用占坑或受屏幕状态影响，
@@ -412,7 +412,7 @@ left_leg / right_leg / hand / other`，每个关节返回
 
 ### 8.2 Track 2：可选大模型增强
 
-* 配置优先级：`$HOME/.config/robotera-mujoco-studio/llm_config.json`（`0600`，目录 `0700`）
+* 配置优先级：`$HOME/.config/mujolab/llm_config.json`（`0600`，目录 `0700`）
   → `DEEPSEEK_API_KEY` / `OPENAI_API_KEY`。**Key 永不写入项目目录，也永不通过 HTTP 返回**，
   `GET /api/nl/config` 只给 `configured / masked_key / provider / base_url / model / use_llm`。
 * 调用标准 `/chat/completions`（`urllib.request`，timeout 15 s，无新增依赖），要求严格 JSON：
@@ -467,7 +467,7 @@ left_leg / right_leg / hand / other`，每个关节返回
 
 1. `GET /api/hand/cameras` 看 `cameras[].kind` 与 `auth.label_zh`。
 2. `auth.status=2(denied)` → `POST /api/system/open_camera_privacy` 打开
-   系统设置 → 隐私与安全性 → 摄像头，勾选 `Robotera 仿真实验室`。
+   系统设置 → 隐私与安全性 → 摄像头，勾选 `MujoLab`。
 3. `status=0(not_determined)` → 在 `.app` 窗口内触发 `POST /api/system/request_camera`
    （必须是主线程，服务进程内调用会明确返回“必须在主线程请求”）。
 4. 想用 iPhone 相机：下拉框选它（`camera_index` 显式传入），系统会弹一次连续互通确认。
@@ -559,7 +559,7 @@ Stage 1 已知限制（留给 Stage 2 及后续）：
 视口 1440×900 与 1024×700 各跑一遍。**测完必须停掉后端并确认端口关闭、无残留进程。**
 
 ```bash
-cd "$HOME/Desktop/Robotera/06_MuJoCo仿真"
+cd /path/to/mujolab
 
 # 1) 起真实后端（随机空闲端口，打印 PORT）
 ./.venv/bin/python - <<'PY'
@@ -576,7 +576,7 @@ PY
 python scripts/e2e_browser.py "http://127.0.0.1:<PORT>"
 ```
 
-> `scripts/e2e_browser.py` 需要「已安装 playwright 的 python」（本机为 `~/miniforge3/bin/python`）；
+> `scripts/e2e_browser.py` 需要已安装 `playwright` 的 Python 解释器；
 > 项目 `.venv` 故意不装 playwright，以免污染运行环境。脚本会自动在
 > `~/Library/Caches/ms-playwright/` 下找 headless shell，不写死任何用户路径。
 
@@ -603,7 +603,7 @@ E2E 脚本用 `add_init_script` 包一层 `WebSocket`，直接采集 `/ws/sim` �
 | 摄像头 | 下拉列出 MacBook Pro（内置）/ Studio Display（外接），iPhone 连续互通出现时标注「仅手动」；默认「自动选择内置摄像头」不选中、不探测 iPhone；探测预热 ≤1 s，开启跟随 `camera_index=1`、`camera_ok=true`、640px 真实画面、20 帧、`31–35 FPS`、角标 `摄像头 · 真实画面` + `模式 摄像头`，权限 `已授权` |
 | 模拟手势降级 | 「模拟手势演示」14 帧、`detected=14`、20 轴遥测，角标 `模拟手势 · 合成骨架` 与 `模式 模拟手势` 自洽（不存在 `SIMULATED` 却标「模式 摄像头」） |
 | 独立 3D 窗口 | `POST /api/sim/launch_3d` 返回 `pid`，`/api/health.children` 显示该进程 `alive=true`，验证后立即 `SIGTERM` 回收 |
-| 收尾 | 后端停止后端口关闭、无 `mjpython` / `app_server` 残留；`motions/` 与 `$HOME/Desktop/Robotera` 根目录无新增文件 |
+| 收尾 | 后端停止后端口关闭、无 `mjpython` / `app_server` 残留；`motions/` 与项目上级目录无新增文件 |
 
 ### 12.3 自然语言 6 条实测明细
 
@@ -659,17 +659,17 @@ E2E 脚本用 `add_init_script` 包一层 `WebSocket`，直接采集 `/ws/sim` �
 ### 12.5 `.app` 包校验与桌面服务冒烟
 
 ```bash
-plutil -lint "Robotera 仿真实验室.app/Contents/Info.plist"      # OK（18 项，含 NSCameraUsageDescription）
-xattr -cr "Robotera 仿真实验室.app"                              # 清掉 com.apple.FinderInfo / provenance
-codesign --force --deep --sign - "Robotera 仿真实验室.app"       # adhoc 重签
-codesign --verify --deep --strict --verbose=2 "Robotera 仿真实验室.app"   # exit 0
+plutil -lint "MujoLab.app/Contents/Info.plist"      # OK（18 项，含 NSCameraUsageDescription）
+xattr -cr "MujoLab.app"                              # 清掉 com.apple.FinderInfo / provenance
+codesign --force --deep --sign - "MujoLab.app"       # adhoc 重签
+codesign --verify --deep --strict --verbose=2 "MujoLab.app"   # exit 0
 ```
 
 * 未清 xattr 时 `codesign --verify --deep --strict` 报
   `resource fork, Finder information, or similar detritus not allowed`（`com.apple.FinderInfo`），
   清理后通过（`valid on disk` / `satisfies its Designated Requirement`）。
 * `spctl --assess --type execute` 仍 `rejected`：adhoc 未公证，属预期，本机构建与 Finder 双击不受影响。
-* 启动器 `Contents/MacOS/RoboteraMuJoCoStudio` 为 `arm64 + x86_64` universal，与
+* 启动器 `Contents/MacOS/MujoLab` 为 `arm64 + x86_64` universal，与
   `scripts/app_launcher.c`（03:01 构建，源码未变）一致，本轮无需重编。
 * `DesktopServer` 冒烟（`find_free_port` + `start()` + `wait_for_health` + `stop()`）：
   端口 54312，**1.0 s** 健康检查通过（`model_count=21`），随后 `/api/sim/state` 返回
@@ -757,13 +757,13 @@ codesign --verify --deep --strict --verbose=2 "Robotera 仿真实验室.app"   #
 
 ### 14.3 `.app` 重建与 `8765` 托管
 
-* 执行 `./.venv/bin/python scripts/build_app.py` 重建 `Robotera 仿真实验室.app`：`lipo -archs` 为 `x86_64 arm64`，`plutil -lint` `OK`，`xattr -cr` + `codesign --verify --deep --strict` 通过。
-* 尝试 `open "Robotera 仿真实验室.app"`：在当前桌面锁屏/无人值守状态下，adhoc 重签改变了代码标识，macOS launchd 拉起子进程读取 `~/Desktop` 内 `.venv` 时停在 TCC 桌面文件夹授权弹窗（`logs/desktop_app.log` 停在 `[launcher] starting ... -m app.desktop_app`，CPU 时间停在 `0:00.02`）。
+* 执行 `./.venv/bin/python scripts/build_app.py` 重建 `MujoLab.app`：`lipo -archs` 为 `x86_64 arm64`，`plutil -lint` `OK`，`xattr -cr` + `codesign --verify --deep --strict` 通过。
+* 尝试 `open "MujoLab.app"`：在当前桌面锁屏/无人值守状态下，adhoc 重签改变了代码标识，macOS launchd 拉起子进程读取 `~/Desktop` 内 `.venv` 时停在 TCC 桌面文件夹授权弹窗（`logs/desktop_app.log` 停在 `[launcher] starting ... -m app.desktop_app`，CPU 时间停在 `0:00.02`）。
 * 清理卡住的 launchd 进程后，改由终端授权链路启动 `./.venv/bin/python -m app.desktop_app` 托管 `http://127.0.0.1:8765`（已验证 `/api/health`、`model_count=21`、`/api/arena/state`、`/api/policy/list` 含 `xbot_l_walk_v1`、`Cache-Control: no-store` 与 `?v=` 资产版本号）。
 
 ### 14.4 GitHub 开源就绪体检与最终门禁
 
-* **`.gitignore` 修正**：将原第 33 行宽泛规则 `*key*` 替换为精确规则 `*.key` / `*.pem` / `*api_key*` / `*secret*` / `.env*` / `llm_config.json`，避免误伤 `motions/*/keyframe.xml`；同时忽略 `.venv/`、`logs/`、`generated/`、`exports/`、`*.app/`、`Robotera 仿真实验室.app/`、`motions/_uploads/`、`policies/_uploads/`、`models/**/meshes/**`、`models/**/assets/**`、`models/**/visual/**`、`models/**/*.png`、`*.stl/*.STL/*.obj/*.dae/*.glb/*.msh`。
+* **`.gitignore` 修正**：将原第 33 行宽泛规则 `*key*` 替换为精确规则 `*.key` / `*.pem` / `*api_key*` / `*secret*` / `.env*` / `llm_config.json`，避免误伤 `motions/*/keyframe.xml`；同时忽略 `.venv/`、`logs/`、`generated/`、`exports/`、`*.app/`、`motions/_uploads/`、`policies/_uploads/`、`models/**/meshes/**`、`models/**/assets/**`、`models/**/visual/**`、`models/**/*.png`、`*.stl/*.STL/*.obj/*.dae/*.glb/*.msh`。
 * **本地 Git 初始化与安全扫描**：已在本目录初始化本地 `main` 分支（未推送），拟追踪文件 252 个、总计 12 MB；全仓正则扫描硬编码用户家目录绝对路径、明文 API Key / Token / 私钥均为 0 命中（已将 `tests/test_desktop_app.py` 测试样例路径替换为 `/opt/demo/`）。
 * **最终验证命令**（`pip check`、`scripts/verify_all.py`、`run_sim.py --verify`、`pytest tests -q -p no:cacheprovider`、`scripts/e2e_browser.py` 与 `exports/*.mp4` `cv2.VideoCapture` 实测）见本轮终验输出。
 
@@ -801,8 +801,8 @@ codesign --verify --deep --strict --verbose=2 "Robotera 仿真实验室.app"   #
 ### 16.1 根因定位（真机硬件取证）
 
 1. **OpenCV `CAP_AVFOUNDATION` 索引串号（核心根因）**：
-   * macOS `AVCaptureDevice.devicesWithMediaType_("vide")` 枚举顺序为 `#0 = MacBook Pro的相机`（`unique_id: 6C707041-05AC-0011-0009-000000000001`）、`#1 = “Leo”的相机`（`iPhone18,1`，`unique_id: 275EB0CC-4C57-43A7-B42C-1D2700000001`）。
-   * 实测 `cv2.VideoCapture(0, cv2.CAP_AVFOUNDATION)` 实际按 `uniqueID` 字典序打开了 `275EB0CC-...`（iPhone 连续互通相机，平放桌面黑屏 `mean_luma≈0.05`），而 `cv2.VideoCapture(1)` 才打开了 `MacBook Pro的相机`（`mean_luma≈164–181`）。因此自动选择 `#0` 时误开手机并误报「设备已打开但画面全黑（未授予摄像头权限或设备占坑）」。
+   * macOS `AVCaptureDevice.devicesWithMediaType_("vide")` 枚举顺序为 `#0 = MacBook Pro的相机`（`unique_id: uid-mac-builtin-example`）、`#1 = Demo iPhone 相机`（iPhone 连续互通相机，`unique_id: uid-iphone-continuity-example`）。
+   * 实测 `cv2.VideoCapture(0, cv2.CAP_AVFOUNDATION)` 实际按 `uniqueID` 字典序打开了 iPhone 连续互通相机（平放桌面黑屏 `mean_luma≈0.05`），而 `cv2.VideoCapture(1)` 才打开了 `MacBook Pro的相机`（`mean_luma≈164–181`）。因此自动选择 `#0` 时误开手机并误报「设备已打开但画面全黑（未授予摄像头权限或设备占坑）」。
 2. **双次开关与状态粘滞**：
    * `HandTracker.start()` 原先在 `select_camera_index()` 探测打开/关闭一次，随后 `_open_camera()` 又重复打开一次；且传入 `camera_index=None` 切回自动选型时未清除上一次的 `self.config.camera_index`。
    * `push_frame` 未互斥停止原生采集线程，`probe_cameras()` 未屏蔽正在推流的活跃句柄。

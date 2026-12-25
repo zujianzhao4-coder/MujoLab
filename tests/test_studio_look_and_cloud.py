@@ -216,7 +216,7 @@ def test_visual_routes_and_aspect_ratio_exports_across_engines(
             vis0 = client.get("/api/sim/visual")
             assert vis0.status_code == 200
             b0 = vis0.json()
-            assert b0["visual_preset"] == "studio_dark"
+            assert b0["visual_preset"] == "gallery_light"
             assert b0["material_override"] is True
             assert b0["color_scheme"] == "star_titanium"
             assert b0["camera_mode"] == "static"
@@ -344,7 +344,7 @@ def test_cloud_sync_rclone_detection_and_mock_upload(
     def fake_run(cmd, **_kwargs):
         calls.append(list(cmd))
         if cmd[1] == "listremotes":
-            return SimpleNamespace(returncode=0, stdout="ugreen:\ngdrive-main:\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="nas-backup:\ngdrive-main:\n", stderr="")
         if cmd[1] == "copy":
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         return SimpleNamespace(returncode=1, stdout="", stderr="unexpected")

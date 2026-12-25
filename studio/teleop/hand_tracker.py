@@ -527,7 +527,7 @@ class AVFoundationCapture:
             out.setAlwaysDiscardsLateVideoFrames_(True)
             delegate = rt["Delegate"].alloc().init()
             delegate._owner = self
-            q_name = f"robotera.avf.{abs(hash(self.unique_id)) % 100000}".encode("ascii")
+            q_name = f"mujolab.avf.{abs(hash(self.unique_id)) % 100000}".encode("ascii")
             dq = rt["dispatch_queue_create"](q_name, None)
             out.setSampleBufferDelegate_queue_(delegate, dq)
             sess.beginConfiguration()
@@ -1417,7 +1417,7 @@ class HandTracker:
                     else:
                         payload = {
                             "source": "camera",
-                            "timestamp": time.time() - self._t0,
+                            "timestamp": time.perf_counter() - self._t0,
                             "landmarks": detected["landmarks"],
                             "world_landmarks": detected["world_landmarks"],
                             "handedness": detected["handedness"],
@@ -1501,7 +1501,7 @@ class HandTracker:
     def _empty_payload(self, frame: np.ndarray) -> dict[str, Any]:
         return {
             "source": "camera",
-            "timestamp": time.time() - self._t0,
+            "timestamp": time.perf_counter() - self._t0,
             "landmarks": None,
             "world_landmarks": None,
             "handedness": None,
@@ -1561,13 +1561,13 @@ class HandTracker:
                 except Exception as exc:  # pragma: no cover
                     LOG.warning("推帧 MediaPipe 检测异常：%s", exc)
             if detected is None:
-                payload = {"source": "browser", "timestamp": time.time() - self._t0,
+                payload = {"source": "browser", "timestamp": time.perf_counter() - self._t0,
                            "landmarks": None, "world_landmarks": None, "handedness": None,
                            "confidence": 0.0, "fps": self.config.fps}
                 frame = bgr.copy()
                 put_text(frame, "BROWSER - no hand", (10, 24), 0.55, (0, 200, 255))
             else:
-                payload = {"source": "browser", "timestamp": time.time() - self._t0,
+                payload = {"source": "browser", "timestamp": time.perf_counter() - self._t0,
                            "landmarks": detected["landmarks"],
                            "world_landmarks": detected["world_landmarks"],
                            "handedness": detected["handedness"],
@@ -1621,7 +1621,7 @@ class HandTracker:
 
 
 def default_config(mode: str = "auto") -> TrackerConfig:
-    sim_side = os.environ.get("ROBOTERA_HAND_SIDE", "right")
+    sim_side = os.environ.get("MUJOLAB_HAND_SIDE") or os.environ.get("ROBOTERA_HAND_SIDE", "right")
     return TrackerConfig(mode=mode, simulated_side=sim_side if sim_side in {"right", "left"} else "right")
 
 

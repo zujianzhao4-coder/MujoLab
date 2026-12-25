@@ -1,0 +1,84 @@
+{
+  "policy_id": "l7_stand_v1",
+  "model_id": "robotera_l7",
+  "cmd_vel": {
+    "vx": 0.0,
+    "vy": 0.0,
+    "yaw_rate": 0.0
+  },
+  "unperturbed": {
+    "survived_sec": 5.0,
+    "target_sec": 5.0,
+    "survived_full": true,
+    "fell": false,
+    "mean_tilt_deg": 1.56,
+    "max_tilt_deg": 2.74,
+    "mean_base_z": 0.8641,
+    "mean_vel_err_mps": 0.0369,
+    "mean_torque_rms_nm": 29.58
+  },
+  "max_survived_push_n": 150.0,
+  "push_sweep": [
+    {
+      "force_n": 40.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 60.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 80.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 100.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 120.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 150.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 180.0,
+      "forward_ok": true,
+      "lateral_ok": false,
+      "both_ok": false
+    }
+  ],
+  "mp4": {
+    "ok": true,
+    "path": "exports/policy_20261217_170950.mp4",
+    "filename": "policy_20261217_170950.mp4",
+    "frames": 120,
+    "fps": 24.0,
+    "duration_sec": 5.0,
+    "size_bytes": 3362803,
+    "width": 1920,
+    "height": 1080,
+    "aspect_ratio": "16:9",
+    "visual_preset": "gallery_light",
+    "visual_preset_label": "日光白棚工作室",
+    "material_override": true,
+    "color_scheme": "star_titanium",
+    "color_scheme_label": "星动极简白钛",
+    "camera_mode": "tracking",
+    "camera_mode_label": "自动跟踪 (Tracking)"
+  }
+}

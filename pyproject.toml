@@ -3,43 +3,107 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "robotera-mujoco-studio"
-version = "1.2.0"
-description = "Robotera & Embodied AI MuJoCo Studio: interactive simulation, teleoperation, motion retargeting, and Sim2Sim policy console."
+name = "mujolab"
+version = "2.1.0"
+description = "MuJoCo 4.x cross-embodiment robotics studio: 21 robots, video retargeting, real-time IK, MJX/mjlab RL, LeRobot export, and 31-tool MCP server."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
+keywords = ["mujoco", "embodied-ai", "robotics", "humanoid", "dexterous-hand", "motion-retargeting", "inverse-kinematics", "sim2sim"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Education",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Homepage = "https://github.com/zujianzhao4-coder/mujolab"
+Repository = "https://github.com/zujianzhao4-coder/mujolab"
+Issues = "https://github.com/zujianzhao4-coder/mujolab/issues"
+
 dependencies = [
-    "mujoco==4.0.1",
-    "numpy==1.26.4",
-    "mediapipe==0.10.21",
-    "opencv-contrib-python==4.11.0.86",
-    "opencv-python==4.11.0.86",
-    "scipy==1.17.1",
-    "fastapi==0.167.0",
-    "uvicorn[standard]==0.56.0",
-    "python-multipart==0.0.34",
-    "pywebview==6.2.1",
-    "pyobjc-framework-Cocoa==13.1",
-    "pyobjc-framework-WebKit==13.1",
-    "pillow==13.0.0",
-    "trimesh==5.2.4",
-    "websockets==17.4",
-    "glfw==2.11.1",
-    "mink==1.4.0",
-    "qpsolvers[daqp]==4.13.0",
-    "daqp==0.12.0",
-    "onnxruntime==1.32.0",
+    "mujoco>=4.0.1",
+    "numpy>=1.26.4",
+    "scipy>=1.14",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "python-multipart>=0.0.12",
+    "pillow>=10.4",
+    "PyYAML>=6.0",
+    "trimesh>=4.5",
+    "websockets>=13.0",
+    "glfw>=2.7",
+    "mink>=1.0",
+    "qpsolvers[daqp]>=4.3",
+    "daqp>=0.6",
+    "onnxruntime>=1.19",
 ]
 
 [project.optional-dependencies]
+vision = [
+    "mediapipe==0.10.21",
+    "numpy==1.26.4",
+    "opencv-python>=4.10",
+    "opencv-contrib-python>=4.10",
+    "rtmlib>=0.0.16",
+]
+desktop = [
+    "pywebview>=5.3",
+    'pyobjc-framework-Cocoa>=10.3; sys_platform == "darwin"',
+    'pyobjc-framework-WebKit>=10.3; sys_platform == "darwin"',
+]
+terminal = [
+    'pywinpty>=2.0; sys_platform == "win32"',
+]
+rl-mjx = [
+    "jax",
+    "mujoco-mjx",
+    "optax",
+    "onnx",
+]
+rl-torch = [
+    "torch",
+    "onnx",
+]
+pose = [
+    "rtmlib>=0.0.16",
+]
+byor = [
+    "coacd>=1.0",
+    "urdf2mjcf>=0.2",
+]
+sysid = [
+    "colorama>=0.4",
+    "matplotlib>=3.9",
+]
+lerobot = [
+    "pyarrow>=18.0",
+    "huggingface-hub>=0.27",
+]
+vla = [
+    "msgpack>=1.1",
+    "msgpack-numpy>=0.4.8",
+]
+interop = [
+    "mcap>=1.2",
+    "rerun-sdk>=0.21",
+]
+full = [
+    "mujolab[vision,desktop,terminal]",
+]
 dev = [
-    "pytest==9.2.0",
-    "httpx==0.29.0",
+    "pytest>=8.3",
+    "httpx>=0.27",
 ]
 
+[project.scripts]
+mujolab = "studio.cli:main"
+
 [tool.setuptools.packages.find]
-include = ["studio*", "app*"]
+include = ["studio*", "app*", "rl_lab*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

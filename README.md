@@ -1,187 +1,177 @@
-# Robotera MuJoCo Studio
+# MujoLab
 
-面向 **Apple Silicon / macOS 与 MuJoCo 4.0** 的具身智能全栈仿真实验室。集成了星动纪元（Robotera）与主流开源人形/灵巧手/四足共 **21 款机器人资产**，提供 **5 大交互式控制台视图**，打通 **路线 A（GVHMR 视频提姿 → Mink/DLS 微分 IK → 多机同屏对比 PK → XHAND 桌面抓方块）** 与 **路线 B（Humanoid-Gym 云端 RL → ONNX → 本地真重力 -9.81 Sim2Sim 抗摔闭环）**。
+MuJoCo 4.x 跨本体机器人仿真工作台：60Hz Three.js 视口、GMR 视频动作重定向、Mink QP-IK、MJX / PyTorch mjlab 强化学习训练、Sim2Real 部署检查、ACP Agent 运行时、内置 IDE 终端与 31 工具 MCP 服务。
 
----
-
-## 核心特性
-
-1. **互动仿真台 (`studio`)**：默认加载星动纪元 L7，支持 4 种控制模式（站立保持 / PD 物理伺服 / 自由重力 / 暂停）、地球/月球/火星/失重环境实时切换、中文分组关节滑块、21 模型抽屉浏览器、双轨中文自然语言指挥台（本地免 Key 意图引擎 + 可选 OpenAI/DeepSeek 增强），以及 **Level 1 影棚级渲染与运镜系统**（4 套非破坏性影棚预设 `studio_dark` / `gallery_light` / `cyber_neon` / `classic_raw`、3 套工业级机身配色 `star_titanium` / `night_carbon` / `space_silver`、4 种电影运镜 `static` / `orbit` / `hero` / `tracking`，支持 `9:16` `1080×1920` 与 `16:9` `1920×1080` 一键出片）。
-2. **多机对比 PK (`arena`)**：2–4 台人形机器人（如 `L7` / `G1` / `X2` / `GR2`）同屏同步执行同一预设或动作库轨迹，实时量化关节限位触顶率、自由度利用率、跟踪误差与躯干高度，支持 `9:16` / `16:9` 一键导出对比视频 MP4。
-3. **真物理 Sim2Sim (`policy`)**：内置 RobotEra 官方 `xbot_l_walk_v1`（来自 `roboterax/humanoid-gym`）ONNX 策略，严格在真实重力 `-9.81 m/s²` 与地面接触下以 100 Hz 闭环运行（无任何运动学托举），支持速度指令摇杆、外力抗摔冲击测试、双通道实时遥测曲线、自定义 `.onnx` + `meta.json` 上传及 `9:16` / `16:9` 演示录屏 MP4（默认 `tracking` 运镜）。
-4. **摄像头手部模仿 & 抓方块 (`hand`)**：AVFoundation 纯元数据枚举（绝不误唤醒 iPhone 连续互通相机），3D 腕部正交局部坐标系 + One-Euro 自适应滤波，支持 XHAND1 Pro-U 左右手 / Shadow Hand 实时重定向，并内置「桌面抓方块物理互动」场景与 `9:16` / `16:9` MP4 录屏。
-5. **视频与动作烧录 (`motion`) & Level 2 云端 4K 渲染桥接**：支持本地 `.mp4/.mov` 视频与云端 GVHMR 导出的 `.npz`（SMPL-X）一键微分 IK 重定向（`mink` + `daqp` / 阻尼最小二乘兜底），烧录标准动作包（`trajectory.npz` / `metadata.json` / `keyframe.xml` / `preview.png`）；可通过右上角「Colab 4K & 云盘」抽屉导出 6-DoF `.npz` 轨迹包并经由 `rclone` 同步至 Google Drive，搭配 `cloud/03_Blender_Cinematic_Render.ipynb` 在云端 GPU 上使用 Blender Cycles 4.x 渲染 4K 影视级成片。
+[English README](README_EN.md) · [系统架构](docs/ARCHITECTURE.md) · [API 契约](docs/API_CONTRACT.md) · [开源对标](docs/RESEARCH_BENCHMARKS.md) · [第三方资产许可](docs/THIRD_PARTY_LICENSES.md) · [更新日志](CHANGELOG.md)
 
 ---
 
-## 分层架构
+## 快速开始
 
-```
-Robotera MuJoCo Studio
-├── app/                         # 原生桌面应用封装
-│   ├── app_launcher.c           # arm64 + x86_64 Mach-O 启动器（接管旧进程、重定向日志）
-│   ├── desktop_app.py           # pywebview 单实例桌面窗口 + WKWebView 缓存清理
-│   └── make_app_icon.py         # 1024×1024 AppIcon.icns 打包
-├── studio/                      # Python 核心引擎与 API 服务
-│   ├── core/                    # 路径配置、One-Euro 滤波、21 模型注册表、影棚 PBR 光影/运镜 (studio_look.py)、GL 离屏渲染、MP4 导出与 rclone 云盘桥接 (cloud_sync.py)
-│   ├── sim/                     # SimStudio 引擎、多机 PK Arena、关节语义、动作库与回放器
-│   ├── retarget/                # Mink/DLS 微分 IK、SMPL-X/GVHMR .npz 导入、视频/手部重定向
-│   ├── policy/                  # ONNX Runtime 真重力 (-9.81) Sim2Sim 闭环 Runner
-│   ├── teleop/                  # AVFoundation 摄像头选型、MediaPipe 追踪、XHAND 桌面抓方块
-│   ├── nl/                      # 本地中文意图引擎 + 可选 OpenAI/DeepSeek 兼容增强
-│   └── api/                     # FastAPI 路由（sim/hand/motion/nl/arena/policy/cloud）与 WebSocket (/ws/sim, /ws/arena, /ws/policy, /ws/hand)
-├── web/                         # 零构建离线 ES Module 单页控制台（5 大视图 + 21 模型抽屉 + Colab 4K/云盘抽屉）
-│   ├── index.html / styles.css / app.js
-│   └── js/                      # core, models, studio, nl, arena, policy, hand, motion, cloud
-├── cloud/                       # Google Colab / 云端 GPU 训练、提姿与 Blender 4K 渲染 Notebook
-│   ├── 01_GVHMR_Video_to_SMPLX.ipynb
-│   ├── 02_Humanoid_RL_Train_to_ONNX.ipynb
-│   ├── 03_Blender_Cinematic_Render.ipynb
-│   └── CLOUD_COMPUTE_GUIDE.md
-├── policies/                    # 预训练 ONNX 策略包（含 xbot_l_walk_v1）
-├── motions/                     # 标准动作包（trajectory.npz / metadata.json / keyframe.xml）
-├── examples/                    # 内置演示视频与 sample_smplx_sidestep.npz
-└── scripts/                     # build_app.py, fetch_assets.py, prepare_models.py, verify_all.py, e2e_browser.py
-```
+### 方式 1 · 0 安装浏览器直开（GitHub Codespaces）
 
----
-
-## 3 步极速上手
-
-### 第 1 步：克隆仓库与准备模型资产
+在 GitHub 打开 [zujianzhao4-coder/mujolab](https://github.com/zujianzhao4-coder/mujolab) → **Code → Codespaces → Create codespace**。`.devcontainer/devcontainer.json` 会使用 `uv` 自动创建 Python 3.12 环境、安装精简核心包并转发 `8765` 端口；启动后内置零网格人形模型直接可用：
 
 ```bash
-git clone <your-repo-url>
-cd Robotera-MuJoCo-Studio
-
-# 检查 21 模型资产状态；若刚从 GitHub 克隆，按脚本提示拉取上游模型网格后执行预处理
-python3 scripts/fetch_assets.py
-python3 scripts/prepare_models.py
+./.venv/bin/mujolab serve --host 0.0.0.0 --port 8765
 ```
 
-### 第 2 步：安装独立 `.venv` 依赖（macOS Apple Silicon 实测锁定）
+### 方式 2 · Docker 一行启动
 
 ```bash
-python3.12 -m venv .venv
-./.venv/bin/python -m pip install -r requirements.txt
+git clone https://github.com/zujianzhao4-coder/mujolab.git
+cd mujolab
+docker compose up
+```
 
-# 修正 mediapipe 0.10.21 macOS wheel 元数据标签（不改动二进制，确保 pip check 为 0 错误）
-./.venv/bin/python scripts/fix_wheel_tags.py
+启动后浏览器打开 `http://127.0.0.1:8765`。默认挂载 `./models`、`./policies` 与 `./exports`，无需预先下载 STL 网格即可运行。
+
+### 方式 3 · 本机 15 秒极速安装（`uv` / 跨平台 Core & Full）
+
+```bash
+git clone https://github.com/zujianzhao4-coder/mujolab.git
+cd mujolab
+
+# macOS / Linux（默认安装 ~60 MB 精简核心，支持 --full / --fetch-models / --mirror tsinghua）
+./install.sh
+./.venv/bin/mujolab --open
+
+# Windows PowerShell
+.\install.ps1
+.\.venv\Scripts\mujolab.exe --open
+
+# 或使用仅依赖 Python 3 标准库的浏览器安装向导
+python3 scripts/bootstrap.py --serve-setup --open-browser
+```
+
+分层依赖说明（定义于 `pyproject.toml`）：
+- **Core（默认，~60 MB）**：包含 `mujoco`、`fastapi`、`uvicorn`、`mink`、`onnxruntime` 等，不安装 MediaPipe 与 OpenCV，即可运行 3D 仿真、WebGL 策略评测、ACP Agent、终端与 MCP 服务。
+- **`[vision]`**：`./.venv/bin/python -m pip install -e ".[vision]"`，补充 `mediapipe==0.10.21`、`opencv`、`rtmlib`，用于视频动作重定向与摄像头灵巧手遥操。
+- **`[desktop]` / `[terminal]` / `[full]`**：分别提供桌面原生窗口（`pywebview`）、Windows PTY 后端（`pywinpty`）与完整组合。
+
+macOS 用户可直接双击根目录 `launch_sim.command`（缺失 `.venv` 时自动唤起引导页），或运行 `./.venv/bin/python scripts/build_app.py && open "MujoLab.app"` 生成独立应用包。如需配置云端 LLM Key 或 `rclone` 同步，可复制 `cp .env.example .env`。
+
+---
+
+## 零网格冷启动与按需资产下载
+
+Git 仓库仅跟踪轻量级 `.xml` / `.urdf` / `LICENSE` 清单，不包含数百 MB 的二进制 `.stl` / `.obj` / `.dae` 网格：
+
+- **`<0.5s` 零网格冷启动**：仓库内置 21-DoF 程序化几何人形模型 [`models/builtin/mujolab_sandbox_biped.xml`](models/builtin/mujolab_sandbox_biped.xml)（`14.8 KB`，零外部网格引用）。首次克隆未拉取上游模型时，`SimStudio` 自动切换至该内置模型（`using_builtin_fallback: true`），全部物理模式、外力推拽与叠加层立即可用。
+- **按需单模型或全量拉取**：可在 Web 界面模型抽屉点击单模型下载（`POST /api/models/{id}/fetch`），或在命令行执行：
+
+```bash
+./.venv/bin/mujolab fetch                                   # 检查 21 款模型就绪状态
+./.venv/bin/mujolab fetch --download --prepare              # 拉取全部上游网格并生成 generated/
+./.venv/bin/mujolab fetch --download --group robotera --prepare  # 仅拉取指定分组
+```
+
+| 分类 | `model_id` | 来源仓库 | 许可 |
+| :--- | :--- | :--- | :--- |
+| 内置零网格沙盒 | `mujolab_sandbox_biped` | `models/builtin/`（随仓内置） | MIT |
+| 星动纪元 | `robotera_l7`, `robotera_star1`, `robotera_xbot_l`, `robotera_xhand_left/right` | `roboterax/*` | Apache-2.0 / BSD-3 / MIT |
+| 人形双足 | `unitree_g1`, `unitree_h1`, `booster_t1`, `fourier_n1`, `fourier_gr2`, `agibot_x2`, `agility_cassie` | `mujoco_menagerie` / `FFTAI` / `AgibotTech` | BSD-3 / Apache-2.0 / GPL-3.0 / MulanPSL-2.0 |
+| 灵巧手与机械臂 | `shadow_hand`, `allegro_hand`, `leap_hand`, `aloha`, `franka_panda` | `mujoco_menagerie` | Apache-2.0 / BSD / MIT |
+| 四足与飞行器 | `unitree_go2`, `spot`, `anymal_c`, `crazyflie_2` | `mujoco_menagerie` | BSD-3 / MIT |
+
+完整上游许可与致谢见 [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md)。
+
+---
+
+## ACP 统一 Agent 运行时与内置 IDE 终端
+
+### 原生 ACP 持久化多轮 Agent（免 API Key）
+全局 AI 抽屉（`⌘K` / `Ctrl+K`）实现了标准 Agent Client Protocol（Stdio JSON-RPC 2.0，`/api/agent/acp/*`）：
+- **内置原生 ACP 支持**：自动探测 `agy acp`（Antigravity CLI）、`gemini --acp`（Gemini CLI）、`opencode acp`（OpenCode）、`claude-code-acp` 与 `codex-acp`，并支持通过 `POST /api/agent/acp/agents/custom` 注册任意自定义 ACP Agent。
+- **实时控制与安全审批**：会话自动挂载 MujoLab 31 工具 MCP 服务，支持服务端发起的交互式 `session/request_permission` 权限审批（单次允许 / 会话允许 / 拒绝）、运行中实时切换模型与思考深度/模式（`session/set_config_option` / `session/set_mode`）以及 `session/cancel` 回合中断。
+- **双向回退与 RL Eureka 免 Key 规划**：未安装 ACP 适配器时自动回退至本机 `claude` / `codex` CLI 桥接或 DeepSeek / OpenAI / Ollama / vLLM / OpenRouter；`rl_lab/eureka_coach.py` 同样支持优先调用本机 ACP / CLI Agent 生成奖励函数修改方案。
+
+### 底部可折叠 IDE PTY 终端（`` Ctrl+` `` / `⌘J`）
+- **真 PTY 多标签会话**：macOS / Linux 基于标准库 `pty.openpty`，Windows 可通过 `pip install -e ".[terminal]"` 启用 `pywinpty`；支持 `64 KB` 环形滚动回放与动态窗口尺寸同步。
+- **3 类开箱预设**：本机 Shell（自动注入 `.venv/bin` 与 `MUJOLAB_STUDIO_URL`）、交互式 Agent TUI（`claude` / `agy` / `codex` / `gemini` / `opencode`）以及已保存的云端 GPU 节点一键 SSH。
+- **CSWSH 安全隔离**：`/api/terminal/*` 与 `WS /ws/terminal/{session_id}` 独立于全局通配符 CORS，默认仅允许本机回环 IP、回环 `Host`（防 DNS 重绑定）与回环 `Origin`（防跨站 WebSocket 劫持），所有写入与 WS 握手均需通过进程级随机令牌校验（`X-MujoLab-Terminal-Token` / `?token=...`）。
+
+---
+
+## 5 大工作区与架构
+
+前端基于 React 19 + TypeScript + Three.js（`frontend/` 构建至 `web/`），提供 60Hz WebGL 3D 视口（含服务端 MuJoCo 离屏渲染回退）：
+
+1. **互动仿真台 (`studio`)**：21 款上游机器人 + 内置沙盒即时切换，4 种控制模式（站立保持 / 真物理 PD / 自由重力 / 暂停），物理推拽 (`Perturb`)、Mink QP-IK 末端拖拽、射线点选刚体、物理叠加层（CoM / 接触力 / 关节轴 / 碰撞包络）与 MP4 / 轨迹导出。
+2. **学习实验室 (`learn`)**：6 组交互实验（刚体动力学、PD 伺服抗扰、Mink 全身逆解、灵巧手抓取、GMR 重定向、ONNX Sim2Sim RL），含核心方程对照、真实 MuJoCo A/B 对照与实验现场载入。
+3. **视频动作迁移 (`motion`)**：支持 `.mp4/.mov`（MediaPipe Heavy 33 点 / RTMW3D ONNX 133 点）与 GVHMR/SMPL-X `.npz` 导入，采用 GMR 骨长缩放 + Mink QP-IK + 脚底防滑锁，输出 `trajectory.npz`、`keyframe.xml`、`skeleton_strip.png` 与 LeRobot `v2.1` / `v3.0` 数据集。
+4. **物理游乐场 (`playground`)**：真重力外力推击、投球冲击、分级抗扰闯关、运动学 vs 真物理三方对照（`PD` / `PD+WBC` / `ONNX RL`）与 3D Showdown 同步回放（`ShowdownReplay3D`）。
+5. **RL 训练台 (`rl_lab`)**：支持 `mjx`（JAX / MuJoCo MJX）与 `pytorch_mjlab`（PyTorch / mjlab）双后端、`local` / `ssh` / `colab` 可插拔算力节点、60FPS WebGL 策略与参考动作 Ghost 叠加（`WS /ws/policy?mode=webgl`）、5 项抗扰压力测试以及 7 项 Sim2Real 部署检查 + 4 种 SDK 真机包导出（`generic_onnx` / `robotera_sdk` / `unitree_sdk2` / `ros2_control`）。
+
+```mermaid
+flowchart LR
+    Agent["外部 / 本机 Agent (ACP / CLI / Cursor)"] <-->|"ACP / Stdio MCP (31 tools)"| Bridge["ACP Runtime + MCP Server (studio/agent/)"]
+    Web["React 19 + Three.js + PTY Terminal (frontend/ -> web/)"] <-->|"REST / WebSocket / SSE"| API["FastAPI 服务 (studio/api/)"]
+    Bridge --> Tools["统一工具层 (studio/nl/tools.py + research_tools.py)"]
+    API --> Tools
+    API --> PTY["IDE PTY Terminal + CSWSH Guard (routes_terminal.py)"]
+    API --> Sim["SimStudio / Playground / Learning Lab (studio/sim/)"]
+    API --> Retarget["MediaPipe / RTMW3D + Mink QP-IK (studio/retarget/)"]
+    API --> Policy["真重力 ONNX Sim2Sim + WebGL Ghost (studio/policy/)"]
+    Tools --> RL["MJX / PyTorch mjlab + BYOGPU + Sim2Real (studio/rl/, rl_lab/)"]
+    Tools --> Dataset["LeRobot v2.1 / v3.0 导出 (studio/core/lerobot_export.py)"]
+```
+
+部分关键实测数据：
+- **XHand1 Pro-U 洁净 MJCF**：分离 50 个视觉 STL 网格与胶囊碰撞体，静止自碰 `23 -> 0`，桌面抓取静止峰值速度 `203.02 -> 0.28 rad/s`。
+- **GMR 视频重定向**：在内置《闪身步》实拍片段上检出率 `100%`，全身平均追踪误差 `2.65 cm`，限位触顶率 `0.86%`。
+
+---
+
+## 预训练 RL 旗舰策略库（`policies/` 精选 5 套，支持应用内一键删旧）
+
+仓库仅保留各技能系列的最新旗舰 ONNX 策略及其 `policy_meta.json` / `stress_test.json`，杜绝旧版本在本地堆积；同时支持在 UI（「策略对比 → 清理旧版」/ 策略下拉框删除按钮）或通过 `DELETE /api/policy/{id}`、`POST /api/policy/prune` 随时清理本地旧版策略：
+
+| `policy_id` | 机型与自由度 | 任务 / 训练方式 | 实测验证结果 |
+| :--- | :--- | :--- | :--- |
+| **`l7_athletic_jump_v1`** | `robotera_l7` · 29-DoF | 蓄力深蹲纵跳 + 柔顺落地 + 振臂庆祝（BeyondMimic + 真实抛物线腾空轨迹 + `condim=4` 防滑 + 摩擦 DR） | **连续 2 周期（`9.6s`）零摔倒**；**双脚同时离地 `20.5 cm`**（单跳滞空 `0.33s`，垂直行程 `40.4 cm`）；标称滑移仅 **`17.4 mm/s`**、`μ=0.25` 湿滑地板照常稳跳（`33.9 mm/s`）；**`120N` 推击存活** |
+| **`l7_shanshenbu_v5`** | `robotera_l7` · 29-DoF | 零滑步全地形闪身步 BeyondMimic（`condim=4` 扭转摩擦 + 脚底四角 L1/L2 滑移/扭脚/接触相位匹配 + 摩擦 DR `μ∈[0.22,1.2]`，360 iter / 17.7M steps） | **足底滑移直降 54.7%（`220.1 → 99.65 mm/s`）**；**5/5 压力测试 `89.9/100 READY`**（含 `μ=0.25` 湿滑地板与 `+8 kg` 负重）；下/上肢 RMSE `4.26° / 5.16°`，右脚抬高 `11.19 cm`（`92.8%`），横向位移 `0.571 m`（`108.8%`）；游乐场 Showdown **`90.3/100`**；`120N` 推击存活 |
+| **`l7_walk_v3`** | `robotera_l7` · 12-DoF | 全地形行走（摩擦 DR `μ∈[0.22,1.2]` + Sim2Real DR，420 iter / 20.6M steps） | **5/5 压力测试 `84.9/100 READY`**；实测 `μ=0.25` 湿滑地面 `0.547 m/s` 零摔倒；`180N` 全向推击存活 |
+| **`l7_stand_v1`** | `robotera_l7` · 12-DoF | 真重力抗推站立（120 iter / 5.9M steps） | **5/5 压力测试 `97.6/100 READY`**；标称最大倾角 `2.5°`，力矩饱和 `0%`，`180N` 抗推 |
+| `xbot_l_walk_v1` | `robotera_xbot_l` · 12-DoF | 官方双足行走（`roboterax/humanoid-gym` BSD-3-Clause，`100 Hz`） | 15 帧堆叠（`obs_dim=705`），跨本体 `humanoid_gym` 适配参考 |
+
+---
+
+## MCP Server（31 工具）
+
+内置零额外依赖 JSON-RPC 2.0 Stdio MCP Server，暴露 12 个实时仿真工具 + 19 个环境/算力/RL/诊断/Sim2Real/LeRobot 工具，自动发现并联动当前运行的 Studio 3D 视口：
+
+```bash
+./.venv/bin/mujolab mcp --list-tools
+claude mcp add mujolab -- ./.venv/bin/python -m studio.agent.mcp_server
+./.venv/bin/python scripts/agent_cli.py status
+./.venv/bin/python scripts/agent_cli.py call get_sim_telemetry
+```
+
+通用 MCP 客户端 JSON 配置（Codex / Cursor / Claude Desktop）：
+
+```json
+{
+  "mcpServers": {
+    "mujolab": {
+      "command": "/path/to/mujolab/.venv/bin/python",
+      "args": ["-m", "studio.agent.mcp_server"],
+      "cwd": "/path/to/mujolab"
+    }
+  }
+}
+```
+
+---
+
+## 本地自检与测试
+
+```bash
+python3 scripts/bootstrap.py --check
 ./.venv/bin/python -m pip check
+./.venv/bin/python -m pytest tests/test_cold_start_and_packaging.py -q -p no:cacheprovider
+./.venv/bin/python -m pytest tests -q -p no:cacheprovider
+npm --prefix frontend run typecheck && npm --prefix frontend run build
 ```
 
-> 关键版本约束：`mujoco==4.0.1`、`numpy==1.26.4`、`mediapipe==0.10.21`（保留 `mp.solutions` 的最后可用版本）、`mink==1.4.0`、`onnxruntime==1.32.0`。请勿在项目 `.venv` 安装 `dex-retargeting`（会强制升级 `numpy>=2` 破坏 MediaPipe）。
-
-### 第 3 步：启动桌面控制台或 Web 服务
-
-```bash
-# 方式 A：构建并启动原生 macOS .app（自动接管 8765 端口）
-./.venv/bin/python scripts/build_app.py
-open "Robotera 仿真实验室.app"
-
-# 方式 B：终端直接运行原生窗口（跳过 Finder TCC 首次授权弹窗）
-./.venv/bin/python -m app.desktop_app
-
-# 方式 C：仅启动 Web 控制台（浏览器访问 http://127.0.0.1:8800/）
-./.venv/bin/python -m studio.api.server --host 127.0.0.1 --port 8800
-
-# 方式 D：启动单模型原生 MuJoCo 3D 交互窗
-./.venv/bin/mjpython run_sim.py -m robotera_l7
-```
-
----
-
-## 路线 A 与路线 B 全闭环工作流
-
-### 路线 A：视频提姿 → 微分 IK 烧录 → 多机同屏 PK → 灵巧手抓方块
-
-```
-手机/演示视频 (.mp4)
-   │
-   ▼  云端 GPU (cloud/01_GVHMR_Video_to_SMPLX.ipynb) 或本地 MediaPipe Pose
-gvhmr_motion.npz (SMPL-X 3D 关节与根节点轨迹)
-   │
-   ▼  本地 Mink + DAQP 微分 IK (POST /api/motions/import_npz)
-motions/<动作名>_<model_id>/ (trajectory.npz + metadata.json + keyframe.xml)
-   │
-   ├──▶ 互动仿真台回放 / keyframe.xml 复用
-   └──▶ 多机对比 PK (2–4 台同屏量化对比 + 一键导出 MP4 → exports/arena_*.mp4)
-
-摄像头 / 浏览器 / 合成手势 (21 点关键点)
-   │
-   ▼  手腕正交局部坐标 + One-Euro 滤波 + 桌面物理场景 (POST /api/hand/grasp_scene)
-XHAND1 Pro-U 桌面抓方块互动 + 一键录屏 MP4 → exports/hand_*.mp4
-```
-
-### 路线 B：云端强化学习 → ONNX 导出 → 本地真重力 Sim2Sim
-
-```
-Isaac Gym / Humanoid-Gym PPO 训练 (cloud/02_Humanoid_RL_Train_to_ONNX.ipynb)
-   │
-   ▼  导出 TorchScript → ONNX opset 14 + 观测/PD 契约元数据
-policies/<policy_id>/ (policy.onnx + policy_meta.json)
-   │
-   ▼  本地 ONNX Runtime + MuJoCo 真重力 -9.81 (POST /api/policy/load & start)
-100 Hz 无托举闭环步进
-   ├──▶ 速度指令控制 (vx / vy / yaw_rate)
-   ├──▶ 抗摔外力冲击测试 (POST /api/policy/push, 30–200 N)
-   └──▶ 双通道遥测曲线 (base_z / RPY / 足底接触) + 一键录制 MP4 → exports/policy_*.mp4
-```
-
----
-
-## 云端算力与本地 Mac 分工表
-
-> 完整省钱配置与排障说明见 [cloud/CLOUD_COMPUTE_GUIDE.md](cloud/CLOUD_COMPUTE_GUIDE.md)。
-
-| 阶段 | 运行位置 | 推荐规格 | 预期耗时 | 产出的轻量协议文件 |
-| :--- | :--- | :--- | :--- | :--- |
-| 视频提姿 (`01_GVHMR_Video_to_SMPLX.ipynb`) | 云端 GPU（Colab / GCP） | T4 16GB / L4 24GB | 1–3 分钟 | `gvhmr_motion.npz`（几十 KB–数 MB） |
-| 微分 IK 重定向与烧录 (`import_npz`) | Mac 本地 CPU | Apple Silicon + `mink` | 0.6–4 秒 / 90 帧 | `motions/<name>_<model>/` |
-| 多机 PK & 抓方块 MP4 导出 | Mac 本地 CPU + GL | 离屏 OpenGL 线程 | 实时 12–24 FPS | `exports/{arena,hand}_*.mp4` |
-| 强化学习策略训练 (`02_Humanoid_RL_Train_to_ONNX.ipynb`) | 云端 GPU（Colab Pro / L4 / A100） | L4 24GB / A100 40GB | 15–45 分钟 | `policy.onnx` + `policy_meta.json` |
-| 真重力 Sim2Sim 闭环与抗推验收 | Mac 本地 CPU | `onnxruntime` + MuJoCo 4.0 | 实时 50–100 Hz | `exports/policy_*.mp4` |
-| 云端 4K Cycles 渲染 (`03_Blender_Cinematic_Render.ipynb`) | 云端 GPU（Colab T4/L4/A100） | Blender 4.2 LTS + OptiX/CUDA | 1–5 分钟 / 90 帧 | `CreatorHub/03_Ready_Clips/*.mp4` |
-
----
-
-## 21 模型资产与第三方协议总表
-
-> 详细路径、上游 Commit 与策略许可证声明见 [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md)，REST & WebSocket 接口契约见 [docs/API_CONTRACT.md](docs/API_CONTRACT.md)，项目代码本身采用 [LICENSE](LICENSE)（MIT）。
-
-| 分类 | `model_id` | 名称 | 厂商 / 来源 | 协议 |
-| :--- | :--- | :--- | :--- | :--- |
-| 星动纪元 | `robotera_l7` | 星动纪元 L7 (29-DoF 人形) | `roboterax/humanoid-lab` | Apache-2.0 |
-| 星动纪元 | `robotera_star1` | 星动纪元 STAR1 (55-DoF 含手人形) | `roboterax/models` | BSD-3-Clause |
-| 星动纪元 | `robotera_xbot_l` | 星动纪元 XBot-L (全尺寸双足) | `roboterax/humanoid-gym` | BSD-3-Clause |
-| 星动纪元 | `robotera_xhand_left` | 星动纪元 XHAND1 Pro-U 左手 | `roboterax/xhand1-pro-u` | MIT |
-| 星动纪元 | `robotera_xhand_right` | 星动纪元 XHAND1 Pro-U 右手 | `roboterax/xhand1-pro-u` | MIT |
-| 人形双足 | `unitree_g1` | 宇树 Unitree G1 | `google-deepmind/mujoco_menagerie` | BSD-3-Clause |
-| 人形双足 | `unitree_h1` | 宇树 Unitree H1 | `google-deepmind/mujoco_menagerie` | BSD-3-Clause |
-| 人形双足 | `booster_t1` | 加速进化 Booster T1 | `google-deepmind/mujoco_menagerie` | Apache-2.0 |
-| 人形双足 | `fourier_n1` | 傅利叶 Fourier N1 | `google-deepmind/mujoco_menagerie` | Apache-2.0 / MIT |
-| 人形双足 | `fourier_gr2` | 傅利叶 Fourier GR2 | `FFTAI/Wiki-GRx-Models` | GPL-3.0 / MIT |
-| 人形双足 | `agibot_x2` | 智元灵犀 AgiBot X2-Ultra | `AgibotTech/agibot_x2_urdf` | MulanPSL-2.0 / Apache-2.0 |
-| 人形双足 | `agility_cassie` | Agility Cassie 双足 | `google-deepmind/mujoco_menagerie` | BSD-3-Clause |
-| 灵巧手与机械臂 | `shadow_hand` | Shadow Dexterous Hand (右手) | `google-deepmind/mujoco_menagerie` | Apache-2.0 |
-| 灵巧手与机械臂 | `allegro_hand` | Wonik Allegro Hand (右手) | `google-deepmind/mujoco_menagerie` | BSD-2-Clause |
-| 灵巧手与机械臂 | `leap_hand` | LEAP Hand (右手) | `google-deepmind/mujoco_menagerie` | MIT |
-| 灵巧手与机械臂 | `aloha` | ALOHA 双臂操作工作站 | `google-deepmind/mujoco_menagerie` | BSD-3-Clause |
-| 灵巧手与机械臂 | `franka_panda` | Franka Emika Panda 机械臂 | `google-deepmind/mujoco_menagerie` | Apache-2.0 |
-| 四足与飞行器 | `unitree_go2` | 宇树 Unitree Go2 四足 | `google-deepmind/mujoco_menagerie` | BSD-3-Clause |
-| 四足与飞行器 | `spot` | Boston Dynamics Spot 四足 | `google-deepmind/mujoco_menagerie` | BSD-3-Clause |
-| 四足与飞行器 | `anymal_c` | ANYbotics ANYmal C 四足 | `google-deepmind/mujoco_menagerie` | BSD-3-Clause |
-| 四足与飞行器 | `crazyflie_2` | Bitcraze Crazyflie 2 无人机 | `google-deepmind/mujoco_menagerie` | MIT |
-
----
-
-## 质量校验与测试
-
-```bash
-./.venv/bin/python -m pip check                                # 依赖完整性检查
-./.venv/bin/python scripts/verify_all.py                      # 21 模型加载与 100 步物理校验
-./.venv/bin/python run_sim.py --verify                        # CLI 入口等效校验
-./.venv/bin/python -m pytest tests -q -p no:cacheprovider     # 全量单元测试
-```
-
-详细工程运维记录、防缓存机制与真实浏览器 E2E 复现步骤见 [WORKFLOW.md](WORKFLOW.md)。
+本项目代码采用 [MIT License](LICENSE)；第三方机器人模型与预训练策略沿用各自上游许可证。仓库地址：[https://github.com/zujianzhao4-coder/mujolab](https://github.com/zujianzhao4-coder/mujolab)。贡献说明见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全披露见 [SECURITY.md](SECURITY.md)。

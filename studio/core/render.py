@@ -79,6 +79,13 @@ def scene_bounds(data: Any, model: Any) -> tuple[np.ndarray, float]:
     for g in range(model.ngeom):
         if int(model.geom_type[g]) == int(mujoco.mjtGeom.mjGEOM_PLANE):
             continue
+        gname = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, g) or ""
+        if gname.startswith(("obstacle_ramp_", "ball_proj_")):
+            continue
+        bid = int(model.geom_bodyid[g])
+        bname = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, bid) or ""
+        if bname.startswith(("obstacle_ramp_", "ball_proj_")):
+            continue
         xpos = np.asarray(data.geom_xpos[g], dtype=float)
         xmat = np.asarray(data.geom_xmat[g], dtype=float).reshape(3, 3)
         size = np.asarray(model.geom_size[g], dtype=float)
@@ -122,6 +129,40 @@ def encode_jpeg(rgb: np.ndarray, quality: int = 80) -> bytes:
 
 def encode_jpeg_b64(rgb: np.ndarray, quality: int = 80) -> str:
     return base64.b64encode(encode_jpeg(rgb, quality)).decode("ascii")
+
+
+DEFAULT_OVERLAYS: dict[str, bool] = {
+    "contact_points": False,
+    "contact_forces": False,
+    "com": False,
+    "joint_axes": False,
+    "collision_hulls": False,
+}
+
+
+def build_scene_option(overlays: dict[str, bool] | None) -> Any | None:
+    """Build a ``mujoco.MjvOption`` when any physics overlay flag is enabled."""
+    if not overlays or not any(bool(v) for v in overlays.values()):
+        return None
+    import mujoco
+
+    opt = mujoco.MjvOption()
+    mujoco.mjv_defaultOption(opt)
+    if overlays.get("contact_points"):
+        opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
+    if overlays.get("contact_forces"):
+        opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTFORCE] = True
+        opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
+    if overlays.get("com"):
+        opt.flags[mujoco.mjtVisFlag.mjVIS_COM] = True
+    if overlays.get("joint_axes"):
+        opt.flags[mujoco.mjtVisFlag.mjVIS_JOINT] = True
+    if overlays.get("collision_hulls"):
+        opt.geomgroup[:] = 1
+        opt.flags[mujoco.mjtVisFlag.mjVIS_TRANSPARENT] = True
+    if overlays.get("pert_force"):
+        opt.flags[mujoco.mjtVisFlag.mjVIS_PERTFORCE] = True
+    return opt
 
 
 class OffscreenRenderer:
@@ -192,6 +233,7 @@ class OffscreenRenderer:
         pan: Any = None,
         look: StudioLookConfig | None = None,
         inject_floor_if_missing: bool | None = None,
+        overlays: dict[str, bool] | None = None,
     ) -> np.ndarray:
         import mujoco
 
@@ -209,7 +251,11 @@ class OffscreenRenderer:
         set_freetrack_camera(
             cam, center, radius, azimuth=azimuth, elevation=elevation, scale=distance_scale
         )
-        self.renderer.update_scene(data, camera=cam)
+        scene_opt = build_scene_option(overlays)
+        if scene_opt is not None:
+            self.renderer.update_scene(data, camera=cam, scene_option=scene_opt)
+        else:
+            self.renderer.update_scene(data, camera=cam)
         inject_floor = self.inject_floor_if_missing if inject_floor_if_missing is None else bool(inject_floor_if_missing)
         apply_scene_look(
             self.model,

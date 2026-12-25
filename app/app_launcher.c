@@ -1,5 +1,5 @@
 /*
- * RoboteraMuJoCoStudio -- native launcher for "Robotera 仿真实验室.app".
+ * MujoLab -- native launcher for "MujoLab.app".
  *
  * A normal Mach-O bundle executable (not a shell script), so Finder shows the
  * app icon and name, no Terminal window appears, and the app keeps a single
@@ -9,9 +9,10 @@
  *     <project>/.venv/bin/python -m app.desktop_app
  *
  * Project lookup order (first hit wins):
- *   1. the bundle's ancestors, up to 4 levels -- bundle still inside the project
- *   2. env ROBOTERA_PROJECT_ROOT       -- explicit override
- *   3. $HOME/Desktop/Robotera/06_MuJoCo仿真   -- bundle moved to /Applications
+ *   1. env MUJOLAB_PROJECT_ROOT (or legacy ROBOTERA_PROJECT_ROOT) -- explicit override
+ *   2. $HOME/.config/mujolab/project_root -- saved pointer written by build_app.py --install
+ *   3. the bundle's ancestors, up to 4 levels -- bundle still inside the project
+ *   4. $HOME/MujoLab or $HOME/mujolab -- standard clone locations
  *
  * On failure every attempt is written to the log and the app exits non-zero
  * instead of failing silently.
@@ -21,6 +22,7 @@
  * rebuilt bundle always takes port 8765 and shows the new frontend.
  */
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -33,8 +35,9 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#define APP_NAME "Robotera 仿真实验室"
-#define DEFAULT_SUBDIR "Desktop/Robotera/06_MuJoCo仿真"
+#define APP_NAME "MujoLab"
+#define DEFAULT_SUBDIR_PRIMARY "MujoLab"
+#define DEFAULT_SUBDIR_LOWER "mujolab"
 #define MAX_CANDIDATES 5
 /*: How long a previous copy gets to exit after SIGTERM before SIGKILL. */
 #define STALE_TERM_TIMEOUT_MS 1500
@@ -85,21 +88,70 @@ static void bundle_dir(const char *exe_dir, char *out, size_t out_size) {
     snprintf(out, out_size, "%s", tmp);
 }
 
+static int read_saved_project_root(const char *home, char *out, size_t out_size) {
+    if (home == NULL || home[0] == '\0') {
+        return 0;
+    }
+    char cfg_path[PATH_MAX];
+    int n = snprintf(cfg_path, sizeof(cfg_path), "%s/.config/mujolab/project_root", home);
+    if (n <= 0 || (size_t)n >= sizeof(cfg_path)) {
+        return 0;
+    }
+    FILE *fp = fopen(cfg_path, "r");
+    if (fp == NULL) {
+        return 0;
+    }
+    char line[PATH_MAX];
+    if (fgets(line, sizeof(line), fp) == NULL) {
+        fclose(fp);
+        return 0;
+    }
+    fclose(fp);
+
+    char *start = line;
+    while (*start != '\0' && isspace((unsigned char)*start)) {
+        start++;
+    }
+    size_t len = strlen(start);
+    while (len > 0 && isspace((unsigned char)start[len - 1])) {
+        start[--len] = '\0';
+    }
+    if (start[0] == '\0' || !is_project_root(start)) {
+        return 0;
+    }
+    char resolved[PATH_MAX];
+    snprintf(out, out_size, "%s",
+             realpath(start, resolved) ? resolved : start);
+    return 1;
+}
+
 static int find_project_root(char *out, size_t out_size) {
     char exe_dir[PATH_MAX];
     char bundle[PATH_MAX];
     char candidate[PATH_MAX];
 
-    executable_dir(exe_dir, sizeof(exe_dir));
-    bundle_dir(exe_dir, bundle, sizeof(bundle));
-
-    const char *env_root = getenv("ROBOTERA_PROJECT_ROOT");
+    const char *env_root = getenv("MUJOLAB_PROJECT_ROOT");
+    if (env_root == NULL || env_root[0] == '\0') {
+        env_root = getenv("ROBOTERA_PROJECT_ROOT");
+    }
     const char *home = getenv("HOME");
 
-    /* 1. bundle still inside the project directory: walk up from the bundle
-     *    (1..4 levels) instead of assuming one fixed depth, so an .app sitting
-     *    directly in the project root resolves to that same root and not to the
-     *    $HOME fallback below. */
+    /* 1. explicit override */
+    if (env_root != NULL && env_root[0] != '\0' && is_project_root(env_root)) {
+        char resolved[PATH_MAX];
+        snprintf(out, out_size, "%s",
+                 realpath(env_root, resolved) ? resolved : env_root);
+        return 1;
+    }
+    /* 2. saved config pointer written by scripts/build_app.py --install */
+    if (read_saved_project_root(home, candidate, sizeof(candidate))) {
+        snprintf(out, out_size, "%s", candidate);
+        return 1;
+    }
+    /* 3. bundle still inside the project directory: walk up from the bundle
+     *    (1..4 levels) instead of assuming one fixed depth. */
+    executable_dir(exe_dir, sizeof(exe_dir));
+    bundle_dir(exe_dir, bundle, sizeof(bundle));
     if (bundle[0] != '\0') {
         char probe[PATH_MAX];
         snprintf(probe, sizeof(probe), "%s", bundle);
@@ -120,17 +172,15 @@ static int find_project_root(char *out, size_t out_size) {
             }
         }
     }
-    /* 2. explicit override */
-    if (env_root != NULL && env_root[0] != '\0' && is_project_root(env_root)) {
-        snprintf(out, out_size, "%s", env_root);
-        return 1;
-    }
-    /* 3. bundle moved elsewhere: fall back to the canonical location */
+    /* 4. bundle moved elsewhere: fall back to standard clone locations */
     if (home != NULL && home[0] != '\0') {
-        snprintf(candidate, sizeof(candidate), "%s/%s", home, DEFAULT_SUBDIR);
-        if (is_project_root(candidate)) {
-            snprintf(out, out_size, "%s", candidate);
-            return 1;
+        const char *fallbacks[] = {DEFAULT_SUBDIR_PRIMARY, DEFAULT_SUBDIR_LOWER, NULL};
+        for (int i = 0; fallbacks[i] != NULL; ++i) {
+            snprintf(candidate, sizeof(candidate), "%s/%s", home, fallbacks[i]);
+            if (is_project_root(candidate)) {
+                snprintf(out, out_size, "%s", candidate);
+                return 1;
+            }
         }
     }
     return 0;
@@ -277,35 +327,77 @@ int main(int argc, char *argv[]) {
      * its own window, so leaving it alive hides the freshly built frontend. */
     terminate_stale_instance(root, fd);
 
-    char python[PATH_MAX];
-    snprintf(python, sizeof(python), "%s/.venv/bin/python", root);
-    if (!file_exists(python)) {
-        note(fd, "[launcher] 缺少虚拟环境解释器 %s\n", python, "");
-        return 3;
-    }
-
     if (chdir(root) != 0) {
         note(fd, "[launcher] 无法进入项目目录 %s: %s\n", root, strerror(errno));
         return 4;
     }
 
-    /* A Finder-launched app gets a minimal PATH; give mjpython and MuJoCo the
-     * usual macOS locations plus the interpreter's own bin directory. */
+    char python[PATH_MAX];
+    snprintf(python, sizeof(python), "%s/.venv/bin/python", root);
+    if (!file_exists(python)) {
+        note(fd, "[launcher] 缺少虚拟环境解释器 %s，尝试启动首次环境部署向导\n", python, "");
+        char bootstrap[PATH_MAX];
+        snprintf(bootstrap, sizeof(bootstrap), "%s/scripts/bootstrap.py", root);
+        const char *sys_py_candidates[] = {
+            "/opt/homebrew/bin/python3.12",
+            "/opt/homebrew/bin/python3",
+            "/usr/local/bin/python3.12",
+            "/usr/local/bin/python3",
+            "/usr/bin/python3",
+            NULL,
+        };
+        const char *sys_py = NULL;
+        for (int i = 0; sys_py_candidates[i] != NULL; ++i) {
+            if (file_exists(sys_py_candidates[i])) {
+                sys_py = sys_py_candidates[i];
+                break;
+            }
+        }
+        if (sys_py != NULL && file_exists(bootstrap)) {
+            char *const setup_argv[] = {
+                (char *)sys_py,
+                bootstrap,
+                "--serve-setup",
+                "--open-browser",
+                NULL,
+            };
+            note(fd, "[launcher] starting bootstrap wizard: %s %s\n", sys_py, bootstrap);
+            execv(sys_py, setup_argv);
+            note(fd, "[launcher] bootstrap execv 失败: %s\n", strerror(errno), "");
+        }
+        return 3;
+    }
+
+    /* A Finder-launched app gets a minimal PATH; include the venv bin, user
+     * ~/.local/bin (e.g. colab CLI), and standard macOS tool directories. */
     char venv_bin[PATH_MAX];
     snprintf(venv_bin, sizeof(venv_bin), "%s/.venv/bin", root);
+    char local_bin[PATH_MAX];
+    const char *home = getenv("HOME");
+    if (home != NULL && home[0] != '\0') {
+        snprintf(local_bin, sizeof(local_bin), "%s/.local/bin", home);
+    } else {
+        local_bin[0] = '\0';
+    }
     const char *old_path = getenv("PATH");
-    size_t path_len = strlen(venv_bin) + (old_path ? strlen(old_path) : 0) + 64;
+    size_t path_len = strlen(venv_bin) + strlen(local_bin) + (old_path ? strlen(old_path) : 0) + 128;
     char *new_path = (char *)malloc(path_len);
     if (new_path != NULL) {
-        snprintf(new_path, path_len,
-                 "%s:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:%s",
-                 venv_bin, old_path ? old_path : "");
+        if (local_bin[0] != '\0') {
+            snprintf(new_path, path_len,
+                     "%s:%s:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:%s",
+                     venv_bin, local_bin, old_path ? old_path : "");
+        } else {
+            snprintf(new_path, path_len,
+                     "%s:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:%s",
+                     venv_bin, old_path ? old_path : "");
+        }
         setenv("PATH", new_path, 1);
         free(new_path);
     }
     setenv("PYTHONUNBUFFERED", "1", 1);
-    setenv("MPLCONFIGDIR", "/tmp/robotera-matplotlib", 1);
-    setenv("ROBOTERA_PROJECT_ROOT", root, 1);
+    setenv("MPLCONFIGDIR", "/tmp/mujolab-matplotlib", 1);
+    setenv("MUJOLAB_PROJECT_ROOT", root, 1);
     if (getenv("PYTHONHOME") != NULL) {
         unsetenv("PYTHONHOME"); /* a foreign PYTHONHOME breaks the venv interpreter */
     }
