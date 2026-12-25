@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mujolab"
-version = "2.1.0"
+version = "2.2.0"
 description = "MuJoCo 4.x cross-embodiment robotics studio: 21 robots, video retargeting, real-time IK, MJX/mjlab RL, LeRobot export, and 31-tool MCP server."
 readme = "README.md"
 license = { file = "LICENSE" }

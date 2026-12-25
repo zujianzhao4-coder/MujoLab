@@ -32,7 +32,7 @@
       2
     ]
   },
-  "total_wall_clock_sec": 42.94,
+  "total_wall_clock_sec": 44.71,
   "summary": {
     "val_before_rmse_deg": {
       "n": 15,
@@ -161,14 +161,14 @@
     "delay_exact_match_count": 12,
     "runtime_sec": {
       "n": 15,
-      "mean": 2.766,
-      "std": 0.4363,
-      "median": 2.78,
-      "q25": 2.475,
-      "q75": 3.065,
-      "iqr": 0.59,
-      "min": 2.13,
-      "max": 3.48
+      "mean": 2.8807,
+      "std": 0.4547,
+      "median": 2.85,
+      "q25": 2.58,
+      "q75": 3.235,
+      "iqr": 0.655,
+      "min": 2.21,
+      "max": 3.59
     }
   },
   "trials": [
@@ -208,7 +208,7 @@
       "val_rmse_reduction_pct": 96.52,
       "val_cost_reduction_pct": 99.88,
       "nfev": 16,
-      "runtime_sec": 2.66,
+      "runtime_sec": 2.82,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -286,7 +286,7 @@
       "val_rmse_reduction_pct": 91.4,
       "val_cost_reduction_pct": 99.26,
       "nfev": 15,
-      "runtime_sec": 2.16,
+      "runtime_sec": 2.23,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -364,7 +364,7 @@
       "val_rmse_reduction_pct": 88.43,
       "val_cost_reduction_pct": 98.66,
       "nfev": 13,
-      "runtime_sec": 2.31,
+      "runtime_sec": 2.42,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -442,7 +442,7 @@
       "val_rmse_reduction_pct": 56.18,
       "val_cost_reduction_pct": 80.8,
       "nfev": 9,
-      "runtime_sec": 2.19,
+      "runtime_sec": 2.27,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -520,7 +520,7 @@
       "val_rmse_reduction_pct": 97.86,
       "val_cost_reduction_pct": 99.95,
       "nfev": 10,
-      "runtime_sec": 3.1,
+      "runtime_sec": 3.25,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -598,7 +598,7 @@
       "val_rmse_reduction_pct": 98.28,
       "val_cost_reduction_pct": 99.97,
       "nfev": 15,
-      "runtime_sec": 3.46,
+      "runtime_sec": 3.58,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -676,7 +676,7 @@
       "val_rmse_reduction_pct": 95.6,
       "val_cost_reduction_pct": 99.81,
       "nfev": 9,
-      "runtime_sec": 2.13,
+      "runtime_sec": 2.21,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -754,7 +754,7 @@
       "val_rmse_reduction_pct": 98.1,
       "val_cost_reduction_pct": 99.96,
       "nfev": 15,
-      "runtime_sec": 2.82,
+      "runtime_sec": 3.01,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -832,7 +832,7 @@
       "val_rmse_reduction_pct": -76.13,
       "val_cost_reduction_pct": -210.22,
       "nfev": 11,
-      "runtime_sec": 2.78,
+      "runtime_sec": 2.85,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -910,7 +910,7 @@
       "val_rmse_reduction_pct": 98.3,
       "val_cost_reduction_pct": 99.97,
       "nfev": 13,
-      "runtime_sec": 3.07,
+      "runtime_sec": 3.26,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -988,7 +988,7 @@
       "val_rmse_reduction_pct": 98.58,
       "val_cost_reduction_pct": 99.98,
       "nfev": 12,
-      "runtime_sec": 2.95,
+      "runtime_sec": 2.94,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -1066,7 +1066,7 @@
       "val_rmse_reduction_pct": 93.7,
       "val_cost_reduction_pct": 99.6,
       "nfev": 13,
-      "runtime_sec": 3.48,
+      "runtime_sec": 3.59,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -1144,7 +1144,7 @@
       "val_rmse_reduction_pct": 82.8,
       "val_cost_reduction_pct": 97.04,
       "nfev": 15,
-      "runtime_sec": 2.68,
+      "runtime_sec": 2.82,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -1222,7 +1222,7 @@
       "val_rmse_reduction_pct": 97.53,
       "val_cost_reduction_pct": 99.94,
       "nfev": 13,
-      "runtime_sec": 2.64,
+      "runtime_sec": 2.74,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -1300,7 +1300,7 @@
       "val_rmse_reduction_pct": 92.86,
       "val_cost_reduction_pct": 99.49,
       "nfev": 10,
-      "runtime_sec": 3.06,
+      "runtime_sec": 3.22,
       "backend": "scipy_trf_mujoco_rollout",
       "delay_sweep": [
         {
@@ -1377,7 +1377,7 @@
         2
       ]
     },
-    "total_wall_clock_sec": 112.65,
+    "total_wall_clock_sec": 114.33,
     "summary": {
       "val_before_rmse_deg": {
         "n": 15,
@@ -1506,14 +1506,14 @@
       "delay_exact_match_count": 7,
       "runtime_sec": {
         "n": 15,
-        "mean": 7.2973,
-        "std": 2.4314,
-        "median": 7.43,
-        "q25": 6.135,
-        "q75": 8.695,
-        "iqr": 2.56,
-        "min": 2.89,
-        "max": 10.83
+        "mean": 7.408,
+        "std": 2.5781,
+        "median": 7.22,
+        "q25": 5.895,
+        "q75": 9.215,
+        "iqr": 3.32,
+        "min": 3.04,
+        "max": 11.43
       }
     },
     "trials": [
@@ -1553,7 +1553,7 @@
         "val_rmse_reduction_pct": 56.13,
         "val_cost_reduction_pct": 80.76,
         "nfev": 14,
-        "runtime_sec": 5.82,
+        "runtime_sec": 5.63,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -1631,7 +1631,7 @@
         "val_rmse_reduction_pct": 49.73,
         "val_cost_reduction_pct": 74.73,
         "nfev": 7,
-        "runtime_sec": 3.34,
+        "runtime_sec": 3.18,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -1709,7 +1709,7 @@
         "val_rmse_reduction_pct": 16.34,
         "val_cost_reduction_pct": 30.0,
         "nfev": 16,
-        "runtime_sec": 6.79,
+        "runtime_sec": 6.64,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -1787,7 +1787,7 @@
         "val_rmse_reduction_pct": 18.68,
         "val_cost_reduction_pct": 33.88,
         "nfev": 19,
-        "runtime_sec": 10.57,
+        "runtime_sec": 10.3,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -1865,7 +1865,7 @@
         "val_rmse_reduction_pct": 18.61,
         "val_cost_reduction_pct": 33.75,
         "nfev": 19,
-        "runtime_sec": 7.43,
+        "runtime_sec": 7.08,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -1943,7 +1943,7 @@
         "val_rmse_reduction_pct": 17.44,
         "val_cost_reduction_pct": 31.83,
         "nfev": 16,
-        "runtime_sec": 6.45,
+        "runtime_sec": 6.16,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -2021,7 +2021,7 @@
         "val_rmse_reduction_pct": 44.09,
         "val_cost_reduction_pct": 68.74,
         "nfev": 10,
-        "runtime_sec": 2.89,
+        "runtime_sec": 3.04,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -2099,7 +2099,7 @@
         "val_rmse_reduction_pct": 80.75,
         "val_cost_reduction_pct": 96.29,
         "nfev": 20,
-        "runtime_sec": 10.83,
+        "runtime_sec": 11.43,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -2177,7 +2177,7 @@
         "val_rmse_reduction_pct": 68.66,
         "val_cost_reduction_pct": 90.18,
         "nfev": 18,
-        "runtime_sec": 8.21,
+        "runtime_sec": 8.94,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -2255,7 +2255,7 @@
         "val_rmse_reduction_pct": 49.63,
         "val_cost_reduction_pct": 74.63,
         "nfev": 17,
-        "runtime_sec": 7.75,
+        "runtime_sec": 8.36,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -2333,7 +2333,7 @@
         "val_rmse_reduction_pct": 91.95,
         "val_cost_reduction_pct": 99.35,
         "nfev": 20,
-        "runtime_sec": 8.22,
+        "runtime_sec": 7.58,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -2411,7 +2411,7 @@
         "val_rmse_reduction_pct": 62.03,
         "val_cost_reduction_pct": 85.58,
         "nfev": 20,
-        "runtime_sec": 9.17,
+        "runtime_sec": 9.49,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -2489,7 +2489,7 @@
         "val_rmse_reduction_pct": 53.77,
         "val_cost_reduction_pct": 78.63,
         "nfev": 16,
-        "runtime_sec": 7.25,
+        "runtime_sec": 7.22,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -2567,7 +2567,7 @@
         "val_rmse_reduction_pct": 8.74,
         "val_cost_reduction_pct": 16.72,
         "nfev": 10,
-        "runtime_sec": 4.55,
+        "runtime_sec": 5.06,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -2645,7 +2645,7 @@
         "val_rmse_reduction_pct": 63.0,
         "val_cost_reduction_pct": 86.31,
         "nfev": 20,
-        "runtime_sec": 10.19,
+        "runtime_sec": 11.01,
         "backend": "scipy_trf_mujoco_rollout",
         "delay_sweep": [
           {
@@ -2686,6 +2686,1023 @@
             1
           ]
         }
+      }
+    ]
+  },
+  "robotera_l7_closed_loop_pd": {
+    "benchmark": "track_c_sysid_15trials_closed_loop_pd",
+    "model_id": "robotera_l7",
+    "excitation_mode": "closed_loop_pd_tracking",
+    "mujoco_version": "4.0.1",
+    "n_trials": 15,
+    "duration_s": 4.0,
+    "control_hz": 50.0,
+    "calibration_fraction": 0.6,
+    "validation_fraction": 0.4,
+    "encoder_noise_std_rad": 0.003,
+    "max_nfev_per_delay": 60,
+    "parameter_ranges": {
+      "damping_scale": [
+        0.55,
+        2.1
+      ],
+      "armature_scale": [
+        0.6,
+        1.8
+      ],
+      "frictionloss_nm": [
+        0.08,
+        0.95
+      ],
+      "kp_scale": [
+        0.82,
+        1.18
+      ],
+      "delay_steps": [
+        0,
+        1,
+        2
+      ]
+    },
+    "total_wall_clock_sec": 198.48,
+    "summary": {
+      "val_before_rmse_deg": {
+        "n": 15,
+        "mean": 2.0246,
+        "std": 1.0567,
+        "median": 1.5213,
+        "q25": 1.358,
+        "q75": 2.6436,
+        "iqr": 1.2856,
+        "min": 0.8193,
+        "max": 4.6489
+      },
+      "val_after_rmse_deg": {
+        "n": 15,
+        "mean": 0.5758,
+        "std": 0.3087,
+        "median": 0.5277,
+        "q25": 0.3338,
+        "q75": 0.7084,
+        "iqr": 0.3745,
+        "min": 0.1963,
+        "max": 1.3275
+      },
+      "val_before_peak_deg": {
+        "n": 15,
+        "mean": 8.9556,
+        "std": 5.534,
+        "median": 6.9026,
+        "q25": 5.5804,
+        "q75": 11.208,
+        "iqr": 5.6277,
+        "min": 3.4509,
+        "max": 25.023
+      },
+      "val_after_peak_deg": {
+        "n": 15,
+        "mean": 3.3154,
+        "std": 2.9601,
+        "median": 2.8965,
+        "q25": 1.7397,
+        "q75": 3.3639,
+        "iqr": 1.6242,
+        "min": 0.6679,
+        "max": 11.8703
+      },
+      "val_rmse_reduction_pct": {
+        "n": 15,
+        "mean": 62.9787,
+        "std": 35.4725,
+        "median": 76.06,
+        "q25": 56.69,
+        "q75": 83.465,
+        "iqr": 26.775,
+        "min": -49.87,
+        "max": 89.77
+      },
+      "val_cost_reduction_pct": {
+        "n": 15,
+        "mean": 74.5487,
+        "std": 56.4848,
+        "median": 94.27,
+        "q25": 81.15,
+        "q75": 97.265,
+        "iqr": 16.115,
+        "min": -124.62,
+        "max": 98.95
+      },
+      "cal_rmse_reduction_pct": {
+        "n": 15,
+        "mean": 59.8007,
+        "std": 21.7361,
+        "median": 66.81,
+        "q25": 47.355,
+        "q75": 74.585,
+        "iqr": 27.23,
+        "min": 15.96,
+        "max": 84.94
+      },
+      "param_rel_error": {
+        "damping_scale": {
+          "n": 15,
+          "mean": 0.7832,
+          "std": 1.1398,
+          "median": 0.3524,
+          "q25": 0.2739,
+          "q75": 0.5306,
+          "iqr": 0.2567,
+          "min": 0.0868,
+          "max": 3.5655
+        },
+        "armature_scale": {
+          "n": 15,
+          "mean": 0.1832,
+          "std": 0.1209,
+          "median": 0.1592,
+          "q25": 0.0966,
+          "q75": 0.277,
+          "iqr": 0.1803,
+          "min": 0.0057,
+          "max": 0.3829
+        },
+        "frictionloss": {
+          "n": 15,
+          "mean": 0.7059,
+          "std": 0.3849,
+          "median": 0.9855,
+          "q25": 0.3685,
+          "q75": 1.0,
+          "iqr": 0.6315,
+          "min": 0.0925,
+          "max": 1.0
+        },
+        "kp_scale": {
+          "n": 15,
+          "mean": 0.0762,
+          "std": 0.0438,
+          "median": 0.0714,
+          "q25": 0.0587,
+          "q75": 0.1092,
+          "iqr": 0.0505,
+          "min": 0.0028,
+          "max": 0.1327
+        }
+      },
+      "delay_exact_match_pct": 93.33,
+      "delay_exact_match_count": 14,
+      "runtime_sec": {
+        "n": 15,
+        "mean": 13.2313,
+        "std": 2.0505,
+        "median": 13.47,
+        "q25": 11.54,
+        "q75": 14.505,
+        "iqr": 2.965,
+        "min": 10.11,
+        "max": 17.4
+      }
+    },
+    "trials": [
+      {
+        "seed": 0,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 1.5373,
+          "armature_scale": 0.9237,
+          "frictionloss": 0.1156,
+          "kp_scale": 0.8259,
+          "delay_steps": 0
+        },
+        "fitted_params": {
+          "damping_scale": 1.1068,
+          "armature_scale": 0.9835,
+          "frictionloss": 0.1885,
+          "kp_scale": 0.8236,
+          "delay_steps": 0
+        },
+        "param_rel_error": {
+          "damping_scale": 0.28,
+          "armature_scale": 0.0647,
+          "frictionloss": 0.6306,
+          "kp_scale": 0.0028
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 1.208,
+        "cal_after_rmse_deg": 0.309,
+        "cal_rmse_reduction_pct": 74.38,
+        "val_before_rmse_deg": 1.5142,
+        "val_after_rmse_deg": 0.199,
+        "val_before_peak_deg": 6.9026,
+        "val_after_peak_deg": 0.7049,
+        "val_rmse_reduction_pct": 86.86,
+        "val_cost_reduction_pct": 98.27,
+        "nfev": 10,
+        "runtime_sec": 12.28,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.31
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.65
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 1.073
+          }
+        ]
+      },
+      {
+        "seed": 1,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 1.3433,
+          "armature_scale": 1.7406,
+          "frictionloss": 0.2054,
+          "kp_scale": 1.1615,
+          "delay_steps": 0
+        },
+        "fitted_params": {
+          "damping_scale": 0.9835,
+          "armature_scale": 1.1174,
+          "frictionloss": 0.0112,
+          "kp_scale": 1.0866,
+          "delay_steps": 0
+        },
+        "param_rel_error": {
+          "damping_scale": 0.2678,
+          "armature_scale": 0.358,
+          "frictionloss": 0.9455,
+          "kp_scale": 0.0645
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 0.444,
+        "cal_after_rmse_deg": 0.369,
+        "cal_rmse_reduction_pct": 16.94,
+        "val_before_rmse_deg": 0.8193,
+        "val_after_rmse_deg": 0.4734,
+        "val_before_peak_deg": 3.4509,
+        "val_after_peak_deg": 2.9316,
+        "val_rmse_reduction_pct": 42.22,
+        "val_cost_reduction_pct": 66.61,
+        "nfev": 11,
+        "runtime_sec": 13.55,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.364
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.575
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 1.21
+          }
+        ]
+      },
+      {
+        "seed": 2,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 0.9555,
+          "armature_scale": 0.9582,
+          "frictionloss": 0.7884,
+          "kp_scale": 0.8531,
+          "delay_steps": 1
+        },
+        "fitted_params": {
+          "damping_scale": 4.3623,
+          "armature_scale": 0.9714,
+          "frictionloss": 0.0114,
+          "kp_scale": 0.7543,
+          "delay_steps": 1
+        },
+        "param_rel_error": {
+          "damping_scale": 3.5655,
+          "armature_scale": 0.0138,
+          "frictionloss": 0.9855,
+          "kp_scale": 0.1158
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 1.832,
+        "cal_after_rmse_deg": 0.724,
+        "cal_rmse_reduction_pct": 60.5,
+        "val_before_rmse_deg": 2.7133,
+        "val_after_rmse_deg": 0.6496,
+        "val_before_peak_deg": 13.6127,
+        "val_after_peak_deg": 3.1826,
+        "val_rmse_reduction_pct": 76.06,
+        "val_cost_reduction_pct": 94.27,
+        "nfev": 16,
+        "runtime_sec": 17.4,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.904
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.718
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 0.896
+          }
+        ]
+      },
+      {
+        "seed": 3,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 0.6828,
+          "armature_scale": 0.8842,
+          "frictionloss": 0.7771,
+          "kp_scale": 1.0296,
+          "delay_steps": 0
+        },
+        "fitted_params": {
+          "damping_scale": 1.2178,
+          "armature_scale": 1.0851,
+          "frictionloss": 0.0049,
+          "kp_scale": 0.902,
+          "delay_steps": 0
+        },
+        "param_rel_error": {
+          "damping_scale": 0.7835,
+          "armature_scale": 0.2272,
+          "frictionloss": 0.9937,
+          "kp_scale": 0.1239
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 0.948,
+        "cal_after_rmse_deg": 0.797,
+        "cal_rmse_reduction_pct": 15.96,
+        "val_before_rmse_deg": 0.8857,
+        "val_after_rmse_deg": 1.3275,
+        "val_before_peak_deg": 5.589,
+        "val_after_peak_deg": 11.8703,
+        "val_rmse_reduction_pct": -49.87,
+        "val_cost_reduction_pct": -124.62,
+        "nfev": 12,
+        "runtime_sec": 14.44,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.797
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.902
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 1.215
+          }
+        ]
+      },
+      {
+        "seed": 4,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 2.0117,
+          "armature_scale": 1.2136,
+          "frictionloss": 0.9293,
+          "kp_scale": 0.8491,
+          "delay_steps": 1
+        },
+        "fitted_params": {
+          "damping_scale": 0.9673,
+          "armature_scale": 1.0359,
+          "frictionloss": 1.018,
+          "kp_scale": 0.8628,
+          "delay_steps": 1
+        },
+        "param_rel_error": {
+          "damping_scale": 0.5192,
+          "armature_scale": 0.1464,
+          "frictionloss": 0.0954,
+          "kp_scale": 0.0161
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 2.013,
+        "cal_after_rmse_deg": 0.303,
+        "cal_rmse_reduction_pct": 84.94,
+        "val_before_rmse_deg": 2.5739,
+        "val_after_rmse_deg": 0.2633,
+        "val_before_peak_deg": 9.3993,
+        "val_after_peak_deg": 1.0205,
+        "val_rmse_reduction_pct": 89.77,
+        "val_cost_reduction_pct": 98.95,
+        "nfev": 11,
+        "runtime_sec": 11.25,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.432
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.293
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 0.593
+          }
+        ]
+      },
+      {
+        "seed": 5,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 1.7978,
+          "armature_scale": 1.5695,
+          "frictionloss": 0.5283,
+          "kp_scale": 0.9229,
+          "delay_steps": 2
+        },
+        "fitted_params": {
+          "damping_scale": 1.123,
+          "armature_scale": 1.0597,
+          "frictionloss": 0.0057,
+          "kp_scale": 0.86,
+          "delay_steps": 2
+        },
+        "param_rel_error": {
+          "damping_scale": 0.3753,
+          "armature_scale": 0.3248,
+          "frictionloss": 0.9892,
+          "kp_scale": 0.0682
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 2.533,
+        "cal_after_rmse_deg": 0.573,
+        "cal_rmse_reduction_pct": 77.37,
+        "val_before_rmse_deg": 3.2235,
+        "val_after_rmse_deg": 0.5277,
+        "val_before_peak_deg": 11.823,
+        "val_after_peak_deg": 1.8081,
+        "val_rmse_reduction_pct": 83.63,
+        "val_cost_reduction_pct": 97.32,
+        "nfev": 14,
+        "runtime_sec": 14.81,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 1.27
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.883
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 0.572
+          }
+        ]
+      },
+      {
+        "seed": 6,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 1.3842,
+          "armature_scale": 1.0119,
+          "frictionloss": 0.4011,
+          "kp_scale": 0.9548,
+          "delay_steps": 1
+        },
+        "fitted_params": {
+          "damping_scale": 1.5882,
+          "armature_scale": 0.9334,
+          "frictionloss": 0.364,
+          "kp_scale": 0.9516,
+          "delay_steps": 1
+        },
+        "param_rel_error": {
+          "damping_scale": 0.1474,
+          "armature_scale": 0.0776,
+          "frictionloss": 0.0925,
+          "kp_scale": 0.0034
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 1.279,
+        "cal_after_rmse_deg": 0.222,
+        "cal_rmse_reduction_pct": 82.64,
+        "val_before_rmse_deg": 1.648,
+        "val_after_rmse_deg": 0.1963,
+        "val_before_peak_deg": 6.3192,
+        "val_after_peak_deg": 0.6679,
+        "val_rmse_reduction_pct": 88.09,
+        "val_cost_reduction_pct": 98.58,
+        "nfev": 18,
+        "runtime_sec": 16.15,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.876
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.222
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 0.549
+          }
+        ]
+      },
+      {
+        "seed": 7,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 1.5189,
+          "armature_scale": 1.6767,
+          "frictionloss": 0.7548,
+          "kp_scale": 0.9011,
+          "delay_steps": 0
+        },
+        "fitted_params": {
+          "damping_scale": 1.067,
+          "armature_scale": 1.1956,
+          "frictionloss": 0.0,
+          "kp_scale": 0.7822,
+          "delay_steps": 0
+        },
+        "param_rel_error": {
+          "damping_scale": 0.2975,
+          "armature_scale": 0.2869,
+          "frictionloss": 1.0,
+          "kp_scale": 0.1319
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 1.397,
+        "cal_after_rmse_deg": 0.816,
+        "cal_rmse_reduction_pct": 41.58,
+        "val_before_rmse_deg": 1.5123,
+        "val_after_rmse_deg": 0.7014,
+        "val_before_peak_deg": 5.7074,
+        "val_after_peak_deg": 3.4874,
+        "val_rmse_reduction_pct": 53.62,
+        "val_cost_reduction_pct": 78.49,
+        "nfev": 11,
+        "runtime_sec": 10.11,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.813
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.863
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 1.119
+          }
+        ]
+      },
+      {
+        "seed": 8,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 1.0568,
+          "armature_scale": 1.7847,
+          "frictionloss": 0.3573,
+          "kp_scale": 1.1039,
+          "delay_steps": 1
+        },
+        "fitted_params": {
+          "damping_scale": 0.9651,
+          "armature_scale": 1.1014,
+          "frictionloss": 0.0,
+          "kp_scale": 1.006,
+          "delay_steps": 1
+        },
+        "param_rel_error": {
+          "damping_scale": 0.0868,
+          "armature_scale": 0.3829,
+          "frictionloss": 1.0,
+          "kp_scale": 0.0887
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 0.899,
+        "cal_after_rmse_deg": 0.486,
+        "cal_rmse_reduction_pct": 45.98,
+        "val_before_rmse_deg": 1.4328,
+        "val_after_rmse_deg": 0.5204,
+        "val_before_peak_deg": 5.5717,
+        "val_after_peak_deg": 2.8965,
+        "val_rmse_reduction_pct": 63.68,
+        "val_cost_reduction_pct": 86.81,
+        "nfev": 12,
+        "runtime_sec": 14.16,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.718
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.481
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 0.669
+          }
+        ]
+      },
+      {
+        "seed": 9,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 1.8989,
+          "armature_scale": 0.9442,
+          "frictionloss": 0.6047,
+          "kp_scale": 1.0999,
+          "delay_steps": 1
+        },
+        "fitted_params": {
+          "damping_scale": 0.9803,
+          "armature_scale": 1.0534,
+          "frictionloss": 0.5331,
+          "kp_scale": 0.9539,
+          "delay_steps": 0
+        },
+        "param_rel_error": {
+          "damping_scale": 0.4838,
+          "armature_scale": 0.1157,
+          "frictionloss": 0.1184,
+          "kp_scale": 0.1327
+        },
+        "delay_exact_match": false,
+        "cal_before_rmse_deg": 0.99,
+        "cal_after_rmse_deg": 0.508,
+        "cal_rmse_reduction_pct": 48.73,
+        "val_before_rmse_deg": 1.2833,
+        "val_after_rmse_deg": 0.8339,
+        "val_before_peak_deg": 7.4397,
+        "val_after_peak_deg": 4.2119,
+        "val_rmse_reduction_pct": 35.02,
+        "val_cost_reduction_pct": 57.77,
+        "nfev": 15,
+        "runtime_sec": 11.29,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.504
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.565
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 0.686
+          }
+        ]
+      },
+      {
+        "seed": 10,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 2.0318,
+          "armature_scale": 0.8492,
+          "frictionloss": 0.8007,
+          "kp_scale": 0.8737,
+          "delay_steps": 2
+        },
+        "fitted_params": {
+          "damping_scale": 1.3158,
+          "armature_scale": 0.854,
+          "frictionloss": 0.0,
+          "kp_scale": 0.7843,
+          "delay_steps": 2
+        },
+        "param_rel_error": {
+          "damping_scale": 0.3524,
+          "armature_scale": 0.0057,
+          "frictionloss": 1.0,
+          "kp_scale": 0.1023
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 2.445,
+        "cal_after_rmse_deg": 0.812,
+        "cal_rmse_reduction_pct": 66.81,
+        "val_before_rmse_deg": 3.1359,
+        "val_after_rmse_deg": 0.7153,
+        "val_before_peak_deg": 13.6602,
+        "val_after_peak_deg": 2.3313,
+        "val_rmse_reduction_pct": 77.19,
+        "val_cost_reduction_pct": 94.8,
+        "nfev": 11,
+        "runtime_sec": 11.12,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 1.314
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 1.045
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 0.826
+          }
+        ]
+      },
+      {
+        "seed": 11,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 0.7493,
+          "armature_scale": 1.1991,
+          "frictionloss": 0.6033,
+          "kp_scale": 0.8303,
+          "delay_steps": 1
+        },
+        "fitted_params": {
+          "damping_scale": 3.4089,
+          "armature_scale": 1.0386,
+          "frictionloss": 0.0,
+          "kp_scale": 0.771,
+          "delay_steps": 1
+        },
+        "param_rel_error": {
+          "damping_scale": 3.5494,
+          "armature_scale": 0.1339,
+          "frictionloss": 1.0,
+          "kp_scale": 0.0714
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 2.26,
+        "cal_after_rmse_deg": 0.64,
+        "cal_rmse_reduction_pct": 71.67,
+        "val_before_rmse_deg": 4.6489,
+        "val_after_rmse_deg": 0.9498,
+        "val_before_peak_deg": 25.023,
+        "val_after_peak_deg": 7.8988,
+        "val_rmse_reduction_pct": 79.57,
+        "val_cost_reduction_pct": 95.83,
+        "nfev": 13,
+        "runtime_sec": 14.57,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.86
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.64
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 0.808
+          }
+        ]
+      },
+      {
+        "seed": 12,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 0.9388,
+          "armature_scale": 1.7361,
+          "frictionloss": 0.2447,
+          "kp_scale": 0.8845,
+          "delay_steps": 1
+        },
+        "fitted_params": {
+          "damping_scale": 1.2327,
+          "armature_scale": 1.2726,
+          "frictionloss": 0.0,
+          "kp_scale": 0.8263,
+          "delay_steps": 1
+        },
+        "param_rel_error": {
+          "damping_scale": 0.3131,
+          "armature_scale": 0.267,
+          "frictionloss": 1.0,
+          "kp_scale": 0.0658
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 1.584,
+        "cal_after_rmse_deg": 0.491,
+        "cal_rmse_reduction_pct": 69.02,
+        "val_before_rmse_deg": 2.2553,
+        "val_after_rmse_deg": 0.3767,
+        "val_before_peak_deg": 10.593,
+        "val_after_peak_deg": 1.7479,
+        "val_rmse_reduction_pct": 83.3,
+        "val_cost_reduction_pct": 97.21,
+        "nfev": 10,
+        "runtime_sec": 12.08,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.648
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.491
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 0.649
+          }
+        ]
+      },
+      {
+        "seed": 13,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 1.8904,
+          "armature_scale": 1.6264,
+          "frictionloss": 0.7856,
+          "kp_scale": 0.9141,
+          "delay_steps": 0
+        },
+        "fitted_params": {
+          "damping_scale": 0.8658,
+          "armature_scale": 1.3257,
+          "frictionloss": 0.4279,
+          "kp_scale": 0.8202,
+          "delay_steps": 0
+        },
+        "param_rel_error": {
+          "damping_scale": 0.542,
+          "armature_scale": 0.1849,
+          "frictionloss": 0.4553,
+          "kp_scale": 0.1027
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 1.797,
+        "cal_after_rmse_deg": 0.453,
+        "cal_rmse_reduction_pct": 74.79,
+        "val_before_rmse_deg": 1.5213,
+        "val_after_rmse_deg": 0.6121,
+        "val_before_peak_deg": 5.324,
+        "val_after_peak_deg": 3.2404,
+        "val_rmse_reduction_pct": 59.76,
+        "val_cost_reduction_pct": 83.81,
+        "nfev": 15,
+        "runtime_sec": 13.47,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.448
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.809
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 1.601
+          }
+        ]
+      },
+      {
+        "seed": 14,
+        "n_frames_total": 200,
+        "n_frames_cal": 120,
+        "n_frames_val": 80,
+        "ground_truth": {
+          "damping_scale": 1.838,
+          "armature_scale": 1.0331,
+          "frictionloss": 0.6914,
+          "kp_scale": 1.1296,
+          "delay_steps": 1
+        },
+        "fitted_params": {
+          "damping_scale": 1.5002,
+          "armature_scale": 0.8686,
+          "frictionloss": 0.4966,
+          "kp_scale": 1.0699,
+          "delay_steps": 1
+        },
+        "param_rel_error": {
+          "damping_scale": 0.1838,
+          "armature_scale": 0.1592,
+          "frictionloss": 0.2817,
+          "kp_scale": 0.0529
+        },
+        "delay_exact_match": true,
+        "cal_before_rmse_deg": 1.064,
+        "cal_after_rmse_deg": 0.365,
+        "cal_rmse_reduction_pct": 65.7,
+        "val_before_rmse_deg": 1.2013,
+        "val_after_rmse_deg": 0.291,
+        "val_before_peak_deg": 3.9185,
+        "val_after_peak_deg": 1.7314,
+        "val_rmse_reduction_pct": 75.78,
+        "val_cost_reduction_pct": 94.13,
+        "nfev": 10,
+        "runtime_sec": 11.79,
+        "backend": "scipy_trf_closed_loop_pd_rollout",
+        "delay_sweep": [
+          {
+            "delay_steps": 0,
+            "delay_ms": 0.0,
+            "rmse_deg": 0.576
+          },
+          {
+            "delay_steps": 1,
+            "delay_ms": 20.0,
+            "rmse_deg": 0.361
+          },
+          {
+            "delay_steps": 2,
+            "delay_ms": 40.0,
+            "rmse_deg": 0.6
+          }
+        ]
       }
     ]
   }

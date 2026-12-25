@@ -180,7 +180,7 @@ def _run_single_rollout(
 
     model.opt.gravity[:] = (0.0, 0.0, -9.81)
     model.geom_friction[floor_gid, 0] = float(friction_mu)
-    model.geom_priority[floor_gid] = 1
+    model.geom_priority[floor_gid] = 2
     model.body_mass[torso_bid] = base_torso_mass + float(payload_kg)
     mujoco.mj_setConst(model, mujoco.MjData(model))
 

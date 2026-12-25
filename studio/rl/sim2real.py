@@ -401,7 +401,11 @@ def _extract_contract(meta: dict[str, Any] | None, onnx_info: dict[str, Any]) ->
         m.get("default_dof_pos") if m.get("default_dof_pos") is not None else m.get("default_joint_pos")
     )
 
-    action_scale = _as_finite_float(m.get("action_scale"))
+    raw_action_scale = m.get("action_scale")
+    if isinstance(raw_action_scale, list):
+        action_scale: float | list[float] | None = _as_float_list(raw_action_scale)
+    else:
+        action_scale = _as_finite_float(raw_action_scale)
     clip_actions = _as_finite_float(m.get("clip_actions"))
     clip_obs = _as_finite_float(m.get("clip_obs"))
     tau_limit = _as_finite_float(m.get("tau_limit"))
@@ -1076,7 +1080,20 @@ def evaluate_sim2real_readiness(
         env_fail_reasons.append("kps 缺失或存在非正刚度值")
     if not kds or any(v <= 0.0 for v in kds):
         env_fail_reasons.append("kds 缺失或存在非正阻尼值")
-    if action_scale is None or not (0.0 < action_scale <= 2.0):
+    if isinstance(action_scale, list):
+        as_dim = int(contract["action_dim"] or 0)
+        as_valid = (
+            len(action_scale) > 0
+            and (as_dim <= 0 or len(action_scale) == as_dim)
+            and all(0.0 < float(v) <= 2.0 for v in action_scale)
+        )
+        as_envelope: float | list[float] = [round(float(v), 4) for v in action_scale] if as_valid else 0.25
+        as_detail_str = f"[{min(action_scale):.3f}..{max(action_scale):.3f}] ({len(action_scale)} DoF)" if as_valid else str(action_scale)
+    else:
+        as_valid = action_scale is not None and (0.0 < float(action_scale) <= 2.0)
+        as_envelope = round(float(action_scale), 4) if as_valid else 0.25
+        as_detail_str = f"{action_scale}"
+    if not as_valid:
         env_fail_reasons.append(f"action_scale 无效 ({action_scale})")
     if clip_actions is None or not (0.0 < clip_actions <= 25.0):
         env_warn_reasons.append(f"clip_actions 未定义或偏大 ({clip_actions})，已应用安全默认 10.0")
@@ -1092,7 +1109,7 @@ def evaluate_sim2real_readiness(
         "per_joint_torque_limits_nm": list(contract.get("per_joint_torque_limits") or []),
         "torque_soft_limit_nm": round(float(tau_limit) * 0.85, 2),
         "max_action_clip": round(float(clip_actions if clip_actions and clip_actions > 0 else 10.0), 3),
-        "action_scale": round(float(action_scale if action_scale and action_scale > 0 else 0.25), 4),
+        "action_scale": as_envelope,
         "soft_joint_margin_rad": 0.08,
         "emergency_damping_kd": emergency_damping_kd,
         "emergency_damping_kds": [round(max(3.0, float(v)), 2) for v in safe_kds],
@@ -1112,7 +1129,7 @@ def evaluate_sim2real_readiness(
     else:
         s_status = "pass"
         s_detail = (
-            f"PD 增益 ({len(kps or [])} DoF)、action_scale={action_scale}、clip_actions={clip_actions}、"
+            f"PD 增益 ({len(kps or [])} DoF)、action_scale={as_detail_str}、clip_actions={clip_actions}、"
             f"tau_limit={tau_limit:.0f} N·m 及看门狗急停阻尼 (Kd={emergency_damping_kd}, "
             f"watchdog={watchdog_timeout_ms}ms) 全部就绪。"
         )
@@ -1272,7 +1289,16 @@ def _render_joint_mapping_yaml(
     kds = list(contract.get("kds") or [10.0] * n)
     tau_limit = float(contract.get("tau_limit") or safety_envelope.get("max_torque_nm") or 350.0)
     soft_margin = float(safety_envelope.get("soft_joint_margin_rad", 0.08))
-    action_scale = float(contract.get("action_scale") or safety_envelope.get("action_scale") or 0.25)
+    raw_as = contract.get("action_scale")
+    if raw_as is None:
+        raw_as = safety_envelope.get("action_scale")
+    if isinstance(raw_as, list) and len(raw_as) > 0:
+        as_vec = [float(v) for v in raw_as]
+        as_header = "[" + ", ".join(f"{v:.4f}" for v in as_vec) + "]"
+    else:
+        as_scalar = float(raw_as if raw_as is not None else 0.25)
+        as_vec = [as_scalar] * n
+        as_header = f"{as_scalar:.4f}"
     control_hz = float(contract.get("control_hz") or safety_envelope.get("control_hz") or 50.0)
 
     lines = [
@@ -1282,7 +1308,7 @@ def _render_joint_mapping_yaml(
         f'model_id: "{model_id}"',
         f'target_sdk: "{target_sdk}"',
         f"control_hz: {control_hz:.2f}",
-        f"action_scale: {action_scale:.4f}",
+        f"action_scale: {as_header}",
         f"global_torque_limit_nm: {tau_limit:.2f}",
         f"soft_joint_margin_rad: {soft_margin:.4f}",
         "joints:",
@@ -1305,7 +1331,7 @@ def _render_joint_mapping_yaml(
                 f"    kp: {kp:.3f}",
                 f"    kd: {kd:.3f}",
                 f"    torque_limit_nm: {min(joint_tau, tau_limit):.2f}",
-                f"    action_scale: {action_scale:.4f}",
+                f"    action_scale: {as_vec[i] if i < len(as_vec) else as_vec[0]:.4f}",
             ]
         )
     return "\n".join(lines) + "\n"
@@ -1691,7 +1717,11 @@ class SafetyGuard:
         self.default_dof_pos = np.asarray(gains["default_dof_pos"], dtype=np.float32)
         self.kp = np.asarray(gains["kps"], dtype=np.float32)
         self.kd = np.asarray(gains["kds"], dtype=np.float32)
-        self.action_scale = float(env.get("action_scale", manifest["contract"].get("action_scale", 0.25)))
+        raw_as = env.get("action_scale", manifest["contract"].get("action_scale", 0.25))
+        if isinstance(raw_as, list) and len(raw_as) == self.action_dim:
+            self.action_scale: Any = np.asarray(raw_as, dtype=np.float32)
+        else:
+            self.action_scale = float(raw_as if raw_as is not None else 0.25)
         self.max_action_clip = float(env.get("max_action_clip", 10.0))
         self.max_torque_nm = float(env.get("max_torque_nm", 350.0))
         pj_limits = env.get("per_joint_torque_limits_nm") or gains.get("per_joint_torque_limits")

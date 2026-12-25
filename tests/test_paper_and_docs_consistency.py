@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
+import zipfile
 from pathlib import Path
+
+from studio.rl.sim2real import evaluate_sim2real_readiness, export_sim2real_bundle
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -108,11 +113,71 @@ def test_benchmark_report_headline_metrics_match_json_sources() -> None:
     assert f"{c3_grid:.2f}" in report_txt
     assert f"{c2_delta:.2f}%" in report_txt
 
-    # Track C: 15-trial SysID headline stats
+    # Track C: 15-trial SysID headline stats (all 3 regimes)
     ts = json.loads((ROOT_DIR / "benchmarks" / "results" / "track_c_sysid_15trials.json").read_text(encoding="utf-8"))
     go2_med_red = ts["summary"]["val_rmse_reduction_pct"]["median"]
     go2_delay_cnt = ts["summary"]["delay_exact_match_count"]
     l7_med_red = ts["secondary_embodiment_robotera_l7"]["summary"]["val_rmse_reduction_pct"]["median"]
+    pd_block = ts["robotera_l7_closed_loop_pd"]
+    pd_med_red = pd_block["summary"]["val_rmse_reduction_pct"]["median"]
+    pd_delay_cnt = pd_block["summary"]["delay_exact_match_count"]
     assert f"{go2_med_red:.1f}%" in report_txt
     assert f"{go2_delay_cnt}/15" in report_txt
     assert f"{l7_med_red:.1f}%" in report_txt
+    assert f"{pd_med_red:.1f}%" in report_txt
+    assert f"{pd_delay_cnt}/15" in report_txt
+
+
+def test_strict_rfc8259_json_no_nan_or_infinity() -> None:
+    def _reject_const(tok: str) -> None:
+        raise ValueError(f"Non-RFC-8259 JSON constant: {tok}")
+
+    targets = sorted((ROOT_DIR / "policies").glob("*/*.json")) + sorted(
+        (ROOT_DIR / "benchmarks" / "results").glob("*.json")
+    )
+    assert len(targets) >= 20
+    for path in targets:
+        json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_const)
+
+
+def test_version_synchronized_to_2_2_0() -> None:
+    ver = (ROOT_DIR / "VERSION").read_text(encoding="utf-8").strip()
+    assert ver == "2.2.0"
+    pyproject = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
+    assert f'version = "{ver}"' in pyproject
+    pkg = json.loads((ROOT_DIR / "frontend" / "package.json").read_text(encoding="utf-8"))
+    assert pkg["version"] == ver
+    assert f"## [{ver}]" in (ROOT_DIR / "CHANGELOG.md").read_text(encoding="utf-8")
+
+
+def test_g1_vector_action_scale_readiness_and_sdk_self_tests(tmp_path: Path) -> None:
+    # G1 must pass Gate 7 preserving its 12-element per-joint action_scale (0.06 ankles)
+    rep_g1 = evaluate_sim2real_readiness("g1_walk_v1")
+    assert rep_g1["verdict"] == "conditional"
+    assert rep_g1["ready"] is True
+    assert rep_g1["summary"]["pass_count"] == 6
+    assert rep_g1["summary"]["warn_count"] == 1
+    assert rep_g1["summary"]["fail_count"] == 0
+    g1_scale = rep_g1["contract"]["action_scale"]
+    assert isinstance(g1_scale, list) and len(g1_scale) == 12
+    assert g1_scale[4] == 0.06 and g1_scale[5] == 0.06
+
+    # Export and execute sim2real_runner.py --self-test on both SDK targets
+    for pid, sdk in (("g1_walk_v1", "unitree_sdk2"), ("l7_kungfu_kick_v1", "robotera_sdk")):
+        exp = export_sim2real_bundle(pid, target_sdk=sdk, exports_dir=tmp_path)
+        zip_path = Path(exp["path"])
+        extract_dir = tmp_path / f"{pid}_{sdk}"
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(extract_dir)
+        manifest = json.loads((extract_dir / "deploy_manifest.json").read_text(encoding="utf-8"))
+        if pid == "g1_walk_v1":
+            m_scale = manifest["contract"]["action_scale"]
+            assert isinstance(m_scale, list) and m_scale[4] == 0.06 and m_scale[5] == 0.06
+        proc = subprocess.run(
+            [sys.executable, str(extract_dir / "sim2real_runner.py"), "--self-test"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert proc.returncode == 0, f"{pid}/{sdk} --self-test failed:\n{proc.stdout}\n{proc.stderr}"

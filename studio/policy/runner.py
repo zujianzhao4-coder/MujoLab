@@ -1664,7 +1664,7 @@ class PolicyRunner:
         for gid in self._floor_geom_ids:
             if 0 <= gid < m.ngeom:
                 m.geom_friction[gid, 0] = mu
-                m.geom_priority[gid] = 1
+                m.geom_priority[gid] = 2
         if 0 < self._payload_body_id < m.nbody and self._base_payload_mass > 0.0:
             new_mass = self._base_payload_mass + float(self._env["payload_kg"])
             if abs(float(m.body_mass[self._payload_body_id]) - new_mass) > 1e-9:

@@ -136,7 +136,7 @@ def panel_tag(ax: mpl.axes.Axes, letter: str, x: float = -0.14, y: float = 1.07)
     )
 
 
-def _steady_fps_from_history(rel_path: str, skip: int = 5) -> float:
+def _steady_fps_from_history(rel_path: str, skip: int = 10) -> float:
     data = load_json(rel_path)
     hist = data["history"] if isinstance(data, dict) and "history" in data else data
     vals = [float(r["fps"]) for r in hist[skip:] if r.get("fps") is not None and math.isfinite(float(r["fps"]))]
@@ -184,11 +184,11 @@ def build_fig1() -> None:
 
     boxes = [
         (1.0, 11.4, 22.4, 16.0, "#EFF6FF", C_BLUE, "1. MJX-XLA Training",
-         "Pure-JAX PPO + GAE\n1024-2048 parallel envs\ncondim=4 + 4-corner + DR\nJAX matmul=highest"),
+         "Pure-JAX PPO + GAE\n1024–2048 parallel envs\ncondim=4 + 4-corner + DR\nJAX matmul=highest"),
         (26.2, 11.4, 22.0, 16.0, "#ECFDF5", C_TEAL, "2. Float32 ONNX Export",
-         f"Fused RunningMeanStd\nStatic shape (1, obs_dim)\nParity max |Δ| <= {max_diff_str}\n50 Hz (sim_dt = 2 ms)"),
+         "Fused RunningMeanStd\nStatic shape (1, obs_dim)\n" + rf"Parity $\max|\Delta| \leq$ {max_diff_str}" + "\n50 Hz (sim_dt = 2 ms)"),
         (51.0, 11.4, 23.0, 16.0, "#FFF7ED", C_VERM, "3. Full-STL MuJoCo 4.x",
-         "Unconvexified visual+contact\npriority=2 floor override\n6x4 (mu x payload) + push\nDelay sweep (0-40 ms)"),
+         "Unconvexified visual+contact\npriority=2 floor override\n" + r"6$\times$4 ($\mu\times$payload) + push" + "\nDelay sweep (0–40 ms)"),
         (76.8, 11.4, 22.2, 16.0, "#F1F5F9", C_SLATE, "4. 7-Gate Sim2Real & SDK",
          "ONNX, contract, tilt, vel\ntorque margin, 5D stress\nSafetyGuard + watchdog\n4 SDK bundle targets"),
     ]
@@ -221,7 +221,7 @@ def build_fig1() -> None:
     ax_s.add_patch(fb)
     ax_s.text(50.0, 4.8,
               "5. Real2Sim Nonlinear Least-Squares SysID (scipy TRF)\n"
-              "Joint qpos residuals -> damping, armature, frictionloss, kp, discrete lag -> 2-sigma DR bounds",
+              r"Joint qpos residuals $\to$ damping, armature, frictionloss, $k_p$, discrete lag $\to$ $2\sigma$ DR bounds",
               ha="center", va="center", fontsize=5.75, color="#1E293B", linespacing=1.38)
 
     # Orthogonal feedback arrows
@@ -261,7 +261,7 @@ def build_fig1() -> None:
     bars = ax_b.barh(y, vals, height=0.66, color=colors, edgecolor="none", alpha=0.90, zorder=3)
     ax_b.set_yticks(y)
     ax_b.set_yticklabels(labels, fontsize=6.15)
-    ax_b.set_xlabel("Steady-state control throughput (k env steps/s; physics substeps = 10x at 50 Hz)", labelpad=3)
+    ax_b.set_xlabel(r"Steady-state control throughput (k env steps/s; physics substeps = $10\times$ at 50 Hz)", labelpad=3)
     ax_b.set_xlim(0, 60.0)
     ax_b.grid(axis="x", zorder=0)
     ax_b.set_title("Cross-accelerator & cross-embodiment MJX-XLA throughput (verified training logs)", loc="left", pad=6)
@@ -314,7 +314,7 @@ def build_fig2() -> None:
     ax_a.set_ylim(0, 555)
     ax_a.set_xlabel("PPO iteration (49,152 steps/iter)")
     ax_a.set_ylabel("Episode length (steps)")
-    ax_a.set_title("Training convergence (mean +/- 1 SD, n=3)", loc="left", pad=6)
+    ax_a.set_title(r"Training convergence (mean $\pm$ 1 SD, n=3)", loc="left", pad=6)
     ax_a.grid(axis="y", zorder=0)
     ax_a.legend(loc="upper left", bbox_to_anchor=(0.01, 0.98), fontsize=5.5,
                 handlelength=1.35, labelspacing=0.32, frameon=True,
@@ -369,11 +369,11 @@ def build_fig2() -> None:
         ax_c.text(i, 0.9, f"{m:.1f}", ha="center", va="bottom", fontsize=5.6, color="white", fontweight="bold", zorder=6)
 
     # (d) OOD 24-cell survival (%) vs nominal lower-body RMSE (deg)
-    label_offsets = {
-        "C0_condim3_baseline": (0.28, -8.0),
-        "C1_condim4_only": (-0.10, 12.8),
-        "C2_condim4_4corner_nodr": (0.58, -1.5),
-        "C3_full_mujolab_dr": (0.05, -10.5),
+    label_targets = {
+        "C0_condim3_baseline": (2.98, 46.8),
+        "C1_condim4_only": (3.44, 71.2),
+        "C2_condim4_4corner_nodr": (4.92, 58.0),
+        "C3_full_mujolab_dr": (5.42, 72.8),
     }
     for cid in COND_ORDER:
         c_runs = [r for r in runs if r["condition_id"] == cid]
@@ -385,10 +385,21 @@ def build_fig2() -> None:
         ax_d.errorbar(mx, my, xerr=sx, yerr=sy, fmt="o", markersize=6.2,
                       color=COND_COLOR[cid], markeredgecolor="white", markeredgewidth=0.9,
                       ecolor=COND_COLOR[cid], elinewidth=1.0, capsize=2.2, zorder=5)
-        dx, dy = label_offsets[cid]
+        tx, ty = label_targets[cid]
         short = cid.split("_")[0]
-        ax_d.text(mx + dx, my + dy, f"{short} ({my:.1f}%)", fontsize=5.65, fontweight="bold",
-                  color=COND_COLOR[cid], ha="center", va="center", zorder=6)
+        ax_d.annotate(
+            f"{short} ({my:.1f}%)",
+            xy=(mx, my),
+            xytext=(tx, ty),
+            fontsize=5.65,
+            fontweight="bold",
+            color=COND_COLOR[cid],
+            ha="center",
+            va="center",
+            zorder=6,
+            bbox=dict(facecolor="white", edgecolor="none", pad=0.6, alpha=0.9),
+            arrowprops=dict(arrowstyle="-", color=COND_COLOR[cid], lw=0.75, shrinkA=2, shrinkB=4),
+        )
 
     ax_d.annotate("+27.8 pp OOD\n(240-iter budget)",
                   xy=(5.25, 85.2), xytext=(3.55, 89.0),
@@ -418,10 +429,10 @@ def build_fig3() -> None:
 
     fig = plt.figure(figsize=(7.16, 4.45))
     gs = GridSpec(2, 1, height_ratios=[1.32, 1.0], hspace=0.42)
-    gs_top = gs[0].subgridspec(1, 5, width_ratios=[1, 1, 1, 1, 0.08], wspace=0.12)
+    gs_top = gs[0].subgridspec(1, 5, width_ratios=[1, 1, 1, 1, 0.08], wspace=0.18)
     gs_bot = gs[1].subgridspec(1, 2, wspace=0.26)
 
-    cmap = mpl.colormaps["RdYlGn"].copy()
+    cmap = mpl.colormaps["YlGnBu"].copy()
     norm = mpl.colors.Normalize(vmin=0.0, vmax=100.0)
     titles_short = {
         "C0_condim3_baseline": "C0: condim=3",
@@ -444,14 +455,14 @@ def build_fig3() -> None:
         for i in range(len(mus)):
             for j in range(len(kgs)):
                 val = mat[i, j]
-                txt_col = "white" if (val < 22 or val > 85) else "#0F172A"
+                txt_col = "white" if val >= 55.0 else "#0F172A"
                 ax.text(j, i, f"{val:.0f}", ha="center", va="center",
                         fontsize=5.8, fontweight="bold", color=txt_col)
         # Highlight ice (0,0) and wet marble +12kg (1,3) on C3
         if cid == "C3_full_mujolab_dr":
             for (ri, ci) in [(0, 0), (1, 3)]:
-                rect = mpatches.Rectangle((ci - 0.48, ri - 0.48), 0.96, 0.96,
-                                          fill=False, edgecolor="#0F172A", linewidth=1.35, zorder=5)
+                rect = mpatches.Rectangle((ci - 0.47, ri - 0.47), 0.94, 0.94,
+                                          fill=False, edgecolor=C_VERM, linewidth=1.45, zorder=5)
                 ax.add_patch(rect)
 
         ax.set_xticks(range(len(kgs)))
@@ -460,7 +471,7 @@ def build_fig3() -> None:
         if idx == 0:
             ax.set_yticks(range(len(mus)))
             ax.set_yticklabels([f"{m:.2f}" for m in mus], fontsize=5.9)
-            ax.set_ylabel("Floor friction mu", fontsize=6.4)
+            ax.set_ylabel(r"Floor friction $\mu$", fontsize=6.4)
         else:
             ax.set_yticks(range(len(mus)))
             ax.set_yticklabels([])
@@ -470,7 +481,7 @@ def build_fig3() -> None:
             sp.set_visible(True)
             sp.set_color("#CBD5E1")
             sp.set_linewidth(0.6)
-        panel_tag(ax, "abcd"[idx], x=-0.12 if idx > 0 else -0.34, y=1.07)
+        panel_tag(ax, "abcd"[idx], x=-0.04 if idx > 0 else -0.34, y=1.16)
 
     cax = fig.add_subplot(gs_top[0, 4])
     cb = fig.colorbar(im, cax=cax)
@@ -642,10 +653,10 @@ def build_fig4() -> None:
     ax_b.text(6.18, 55.0, "Cycle 2", ha="left", va="center", fontsize=5.45, color="#64748B")
     rf_pk_i = int(np.argmax(traj["act_rf"]))
     lf_pk_i = int(np.argmax(traj["act_lf"]))
-    ax_b.text(t[rf_pk_i], traj["act_rf"][rf_pk_i] + 2.8, f"R: {traj['act_rf'][rf_pk_i]:.1f} cm",
-              ha="center", va="bottom", fontsize=5.55, color=C_BLUE, fontweight="bold")
-    ax_b.text(t[lf_pk_i], traj["act_lf"][lf_pk_i] + 2.8, f"L: {traj['act_lf'][lf_pk_i]:.1f} cm",
-              ha="center", va="bottom", fontsize=5.55, color=C_VERM, fontweight="bold")
+    ax_b.text(t[rf_pk_i], traj["act_rf"][rf_pk_i] + 2.8, f"R: {traj['act_rf'][rf_pk_i]:.2f} cm",
+              ha="center", va="bottom", fontsize=5.45, color=C_BLUE, fontweight="bold")
+    ax_b.text(t[lf_pk_i], traj["act_lf"][lf_pk_i] + 2.8, f"L: {traj['act_lf'][lf_pk_i]:.2f} cm",
+              ha="center", va="bottom", fontsize=5.45, color=C_VERM, fontweight="bold")
     ax_b.set_xlim(0, 12.0)
     ax_b.set_ylim(-2, 92)
     ax_b.set_xlabel("Time (s, Full-STL CPU MuJoCo 4.x)")
@@ -660,12 +671,14 @@ def build_fig4() -> None:
     # (c) 8-direction omnidirectional push-impulse polar envelope
     ax_c = fig.add_subplot(gs[1, 0], projection="polar")
     skill_specs = [
-        ("l7_shanshenbu_v5", "Shanshenbu v5 (330 N)", C_TEAL, "-o"),
-        ("l7_athletic_jump_v1", "Athletic Jump v1 (233 N)", C_AMBER, "-s"),
-        ("l7_kungfu_kick_v1", "Kungfu Kick v1 (180 N)", C_VERM, "-^"),
+        ("l7_shanshenbu_v5", "Shanshenbu v5", C_TEAL, "-o"),
+        ("l7_athletic_jump_v1", "Athletic Jump v1", C_AMBER, "-s"),
+        ("l7_kungfu_kick_v1", "Kungfu Kick v1", C_VERM, "-^"),
     ]
-    for pid, label, col, fmt in skill_specs:
-        dirs = track_a["policies"][pid]["push_envelope"]["directions"]
+    for pid, name, col, fmt in skill_specs:
+        pe = track_a["policies"][pid]["push_envelope"]
+        label = f"{name} ({pe['mean_max_force_n']:.1f} N)"
+        dirs = pe["directions"]
         angs = np.deg2rad([d["angle_deg"] for d in dirs] + [dirs[0]["angle_deg"]])
         forces = np.array([d["max_survived_force_n"] for d in dirs] + [dirs[0]["max_survived_force_n"]], dtype=float)
         ax_c.plot(angs, forces, fmt, color=col, linewidth=1.25, markersize=3.5, label=label, zorder=3)
@@ -673,14 +686,14 @@ def build_fig4() -> None:
     ax_c.set_theta_zero_location("E")
     ax_c.set_rmax(430)
     ax_c.set_rticks([100, 200, 300, 400])
-    ax_c.set_yticklabels(["100", "200", "300", "400 N"], fontsize=5.4, color="#475569")
-    ax_c.set_rlabel_position(22.5)
+    ax_c.set_yticklabels(["100", "200", "300", "400 N"], fontsize=5.2, color="#334155",
+                         bbox=dict(facecolor="white", edgecolor="none", pad=0.6, alpha=0.88))
+    ax_c.set_rlabel_position(112.5)
     ax_c.tick_params(axis="x", labelsize=5.7, pad=2)
     ax_c.grid(color=C_LIGHT_GRID, linewidth=0.55)
     ax_c.set_title("8-dir push impulse (0.15 s pulse)", pad=12, fontsize=7.6, fontweight="bold")
     ax_c.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=1, fontsize=5.55,
                 handlelength=1.4, labelspacing=0.28)
-    fig.text(0.052, 0.425, "c", fontsize=8.8, fontweight="bold", color="#0F172A")
 
     # (d) 7-gate Sim2Real readiness matrix across the 3 agile skills
     ax_d = fig.add_subplot(gs[1, 1])
@@ -749,6 +762,11 @@ def build_fig4() -> None:
     panel_tag(ax_d, "d", x=-0.38, y=1.06)
 
     fig.subplots_adjust(left=0.09, right=0.98, top=0.93, bottom=0.14)
+    # Align panel tag 'c' horizontally with 'd' on the shared top baseline
+    pos_c = ax_c.get_position()
+    pos_d = ax_d.get_position()
+    fig.text(max(0.02, pos_c.x0 - 0.045), pos_d.y1 + 0.021, "c",
+             fontsize=8.6, fontweight="bold", color="#0F172A", va="bottom", ha="left")
     save_fig(fig, "fig4_agile_skills_kinematics_push")
 
 
@@ -786,8 +804,8 @@ def build_fig5() -> None:
                   bbox=dict(facecolor="white", edgecolor="none", pad=0.5))
     ax_a.set_xlim(0.0, 0.195)
     ax_a.set_ylim(0.35, 2.22)
-    ax_a.set_xlabel("Froude number  Fr = v^2 / (g * h_hip)")
-    ax_a.set_ylabel("Positive CoT  P+ / (M g v)")
+    ax_a.set_xlabel(r"Froude number  $\mathrm{Fr} = v^2 / (g h_{\mathrm{hip}})$")
+    ax_a.set_ylabel(r"Positive CoT  $P_+ / (M g v)$")
     ax_a.set_title("Energetic cost vs Froude speed", loc="left", pad=6)
     ax_a.grid(True, zorder=0)
     panel_tag(ax_a, "a", x=-0.20, y=1.08)
@@ -810,7 +828,7 @@ def build_fig5() -> None:
     ax_b.set_xticks(xs)
     ax_b.set_xticklabels([s[1] for s in specs], fontsize=5.75)
     ax_b.set_ylim(0, 1.78)
-    ax_b.set_ylabel("Specific impulse  J_max / M (N*s/kg)")
+    ax_b.set_ylabel(r"Specific impulse  $J_{\max} / M$ ($\mathrm{N\cdot s/kg}$)")
     ax_b.set_title("8-dir push tolerance (0.16 s)", loc="left", pad=6)
     ax_b.grid(axis="y", zorder=0)
     panel_tag(ax_b, "b", x=-0.20, y=1.08)
@@ -824,7 +842,7 @@ def build_fig5() -> None:
         all_sl = [r["mean_slip_mm_s"] for r in trials]
         name_only = label.split("\n")[0]
         vel_err = float(tb[key]["full_mesh_cpu_steady"]["abs_vfwd_err_mps"])
-        ax_c.plot(all_mu, all_sl, color=col, linewidth=1.25, label=f"{name_only} (|dv|={vel_err:.2f})", zorder=2)
+        ax_c.plot(all_mu, all_sl, color=col, linewidth=1.25, label=rf"{name_only} ($|\Delta v|$={vel_err:.2f})", zorder=2)
         if ok_t:
             ax_c.scatter([r["mu"] for r in ok_t], [r["mean_slip_mm_s"] for r in ok_t],
                          s=22, color=col, marker=mk, edgecolor="white", linewidth=0.6, zorder=4)
@@ -832,7 +850,7 @@ def build_fig5() -> None:
             ax_c.scatter([r["mu"] for r in fail_t], [r["mean_slip_mm_s"] for r in fail_t],
                          s=36, color="#DC2626", marker="x", linewidth=1.35, zorder=5)
     # Mark L7 fall threshold cleanly in open middle band
-    ax_c.annotate("L7 falls\n(mu<=0.18)", xy=(0.18, 611.2), xytext=(0.45, 385),
+    ax_c.annotate("L7 falls\n" + r"($\mu \leq 0.18$)", xy=(0.18, 611.2), xytext=(0.45, 385),
                   fontsize=5.55, color="#DC2626", fontweight="bold",
                   arrowprops=dict(arrowstyle="->", color="#DC2626", lw=0.75),
                   ha="center", va="center",
@@ -844,7 +862,7 @@ def build_fig5() -> None:
     ax_c.set_yticks([150, 300, 600, 1200])
     ax_c.set_yticklabels(["150", "300", "600", "1200"])
     ax_c.invert_xaxis()
-    ax_c.set_xlabel("Floor friction mu (priority=2, high -> ice)")
+    ax_c.set_xlabel(r"Floor friction $\mu$ (priority=2, high $\to$ ice)")
     ax_c.set_ylabel("Mean stance slip (mm/s, log)")
     ax_c.set_title("Wet-surface sweep (x = fell)", loc="left", pad=6)
     ax_c.grid(True, which="major", zorder=0)
@@ -863,97 +881,97 @@ def build_fig6() -> None:
     sy = load_json("benchmarks/results/track_c_sysid_15trials.json")
     go2_trials = sy["trials"]
     l7_trials = sy["secondary_embodiment_robotera_l7"]["trials"]
+    pd_trials = sy["robotera_l7_closed_loop_pd"]["trials"]
     go2_sum = sy["summary"]
     l7_sum = sy["secondary_embodiment_robotera_l7"]["summary"]
+    pd_sum = sy["robotera_l7_closed_loop_pd"]["summary"]
 
-    fig = plt.figure(figsize=(7.16, 2.75))
-    gs = GridSpec(1, 3, width_ratios=[1.12, 1.25, 0.88], wspace=0.34)
+    fig = plt.figure(figsize=(7.16, 2.85))
+    gs = GridSpec(1, 3, width_ratios=[1.26, 1.24, 0.86], wspace=0.42)
 
-    # (a) Paired before vs after held-out RMSE (deg) across N=15 trials
+    # (a) Paired before vs after held-out RMSE (deg) across N=15 trials (3 regimes)
     ax_a = fig.add_subplot(gs[0])
-    for t in go2_trials:
-        ls = "--" if t["val_after_rmse_deg"] > t["val_before_rmse_deg"] else "-"
-        alp = 0.90 if ls == "--" else 0.55
-        ax_a.plot([0, 1], [t["val_before_rmse_deg"], t["val_after_rmse_deg"]],
-                  color=C_TEAL, linewidth=0.95, linestyle=ls, alpha=alp, zorder=2)
-    ax_a.scatter([0] * len(go2_trials), [t["val_before_rmse_deg"] for t in go2_trials],
-                 s=13, color=C_TEAL, alpha=0.85, zorder=3)
-    ax_a.scatter([1] * len(go2_trials), [t["val_after_rmse_deg"] for t in go2_trials],
-                 s=13, color=C_TEAL, edgecolor="white", linewidth=0.4, zorder=3)
+    regime_specs = [
+        (0.0, go2_trials, go2_sum, C_TEAL, "#064E3B", "Go2\n(damped)", 30.0),
+        (2.0, l7_trials, l7_sum, C_VERM, "#7C2D12", "L7\nOpen-Loop", 85.0),
+        (4.0, pd_trials, pd_sum, C_BLUE, "#1E3A8A", "L7\nCL-PD", 13.5),
+    ]
+    for x0, trials_r, sum_r, col, col_d, rlabel, txt_y in regime_specs:
+        for t in trials_r:
+            ls = "--" if t["val_after_rmse_deg"] > t["val_before_rmse_deg"] else "-"
+            alp = 0.88 if ls == "--" else 0.50
+            ax_a.plot([x0, x0 + 1.0], [t["val_before_rmse_deg"], t["val_after_rmse_deg"]],
+                      color=col, linewidth=0.9, linestyle=ls, alpha=alp, zorder=2)
+        ax_a.scatter([x0] * len(trials_r), [t["val_before_rmse_deg"] for t in trials_r],
+                     s=12, color=col, alpha=0.85, zorder=3)
+        ax_a.scatter([x0 + 1.0] * len(trials_r), [t["val_after_rmse_deg"] for t in trials_r],
+                     s=12, color=col, edgecolor="white", linewidth=0.4, zorder=3)
+        mb = sum_r["val_before_rmse_deg"]["median"]
+        ma = sum_r["val_after_rmse_deg"]["median"]
+        ax_a.plot([x0, x0 + 1.0], [mb, ma], color=col_d, linewidth=2.0, marker="D", markersize=3.8, zorder=5)
+        ax_a.text(x0 + 0.5, txt_y, f"med. -{sum_r['val_rmse_reduction_pct']['median']:.1f}%",
+                  ha="center", va="center", fontsize=5.15, fontweight="bold", color=col,
+                  bbox=dict(facecolor="white", edgecolor="none", pad=0.5, alpha=0.9))
+        ax_a.text(x0 + 0.5, -14.5, rlabel, ha="center", va="top", fontsize=5.4, fontweight="bold",
+                  color=col_d, clip_on=False)
 
-    for t in l7_trials:
-        ax_a.plot([2, 3], [t["val_before_rmse_deg"], t["val_after_rmse_deg"]],
-                  color=C_VERM, linewidth=0.95, alpha=0.50, zorder=2)
-    ax_a.scatter([2] * len(l7_trials), [t["val_before_rmse_deg"] for t in l7_trials],
-                 s=13, color=C_VERM, alpha=0.85, zorder=3)
-    ax_a.scatter([3] * len(l7_trials), [t["val_after_rmse_deg"] for t in l7_trials],
-                 s=13, color=C_VERM, edgecolor="white", linewidth=0.4, zorder=3)
-
-    # Median thick markers
-    g_med_b, g_med_a = go2_sum["val_before_rmse_deg"]["median"], go2_sum["val_after_rmse_deg"]["median"]
-    l_med_b, l_med_a = l7_sum["val_before_rmse_deg"]["median"], l7_sum["val_after_rmse_deg"]["median"]
-    ax_a.plot([0, 1], [g_med_b, g_med_a], color="#064E3B", linewidth=2.0, marker="D", markersize=4.0, zorder=5)
-    ax_a.plot([2, 3], [l_med_b, l_med_a], color="#7C2D12", linewidth=2.0, marker="D", markersize=4.0, zorder=5)
-    ax_a.text(0.5, 34.0, f"Go2\nmed. -{go2_sum['val_rmse_reduction_pct']['median']:.1f}%",
-              ha="center", va="center", fontsize=5.6, fontweight="bold", color=C_TEAL,
-              bbox=dict(facecolor="white", edgecolor="none", pad=0.6))
-    ax_a.text(2.5, 86.5, f"L7 (open-loop)\nmed. -{l7_sum['val_rmse_reduction_pct']['median']:.1f}%",
-              ha="center", va="center", fontsize=5.6, fontweight="bold", color=C_VERM,
-              bbox=dict(facecolor="white", edgecolor="none", pad=0.6))
     ax_a.axvline(1.5, color=C_LIGHT_GRID, linestyle="-", linewidth=0.9, zorder=1)
-    ax_a.set_xticks([0, 1, 2, 3])
-    ax_a.set_xticklabels(["Before", "After", "Before", "After"], fontsize=6.0)
-    ax_a.set_xlim(-0.35, 3.35)
+    ax_a.axvline(3.5, color=C_LIGHT_GRID, linestyle="-", linewidth=0.9, zorder=1)
+    ax_a.set_xticks([0, 1, 2, 3, 4, 5])
+    ax_a.set_xticklabels(["Pre", "Post", "Pre", "Post", "Pre", "Post"], fontsize=5.6)
+    ax_a.set_xlim(-0.35, 5.35)
     ax_a.set_ylim(-3, 98)
     ax_a.set_ylabel("Held-out joint RMSE (deg)")
     ax_a.set_title("Paired validation RMSE (N=15)", loc="left", pad=6)
     ax_a.grid(axis="y", zorder=0)
     panel_tag(ax_a, "a", x=-0.18, y=1.08)
 
-    # (b) Parameter relative error (%) strip + median bar (log scale)
+    # (b) Parameter relative error (%) strip + median bar (log scale, 3 regimes)
     ax_b = fig.add_subplot(gs[1])
-    params = [("damping_scale", "Damping"), ("kp_scale", "kp"),
+    params = [("damping_scale", "Damping"), ("kp_scale", r"$k_p$"),
               ("frictionloss", "Friction"), ("armature_scale", "Armature")]
     rng = np.random.default_rng(11)
     xs = np.arange(len(params))
     for i, (pk, _) in enumerate(params):
-        g_vals = np.clip(np.array([t["param_rel_error"][pk] * 100.0 for t in go2_trials]), 0.05, 800.0)
-        l_vals = np.clip(np.array([t["param_rel_error"][pk] * 100.0 for t in l7_trials]), 0.05, 800.0)
-        ax_b.scatter(np.full(len(g_vals), i - 0.17) + rng.uniform(-0.08, 0.08, len(g_vals)),
-                     g_vals, s=11, color=C_TEAL, alpha=0.68, edgecolor="none", zorder=3)
-        ax_b.scatter(np.full(len(l_vals), i + 0.17) + rng.uniform(-0.08, 0.08, len(l_vals)),
-                     l_vals, s=11, color=C_VERM, alpha=0.68, edgecolor="none", zorder=3)
-        gm, lm = float(np.median(g_vals)), float(np.median(l_vals))
-        ax_b.plot([i - 0.30, i - 0.04], [gm, gm], color="#064E3B", linewidth=1.8, zorder=5)
-        ax_b.plot([i + 0.04, i + 0.30], [lm, lm], color="#7C2D12", linewidth=1.8, zorder=5)
-    # Mark armature confound annotation
-    ax_b.annotate("3 delay-confounded\ntrials (5-6x cap)",
-                  xy=(2.75, 450), xytext=(1.32, 355),
-                  fontsize=5.4, color=C_TEAL,
-                  arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.75),
+        for off, trials_r, col, col_d in [
+            (-0.24, go2_trials, C_TEAL, "#064E3B"),
+            (0.0, l7_trials, C_VERM, "#7C2D12"),
+            (0.24, pd_trials, C_BLUE, "#1E3A8A"),
+        ]:
+            vals = np.clip(np.array([t["param_rel_error"][pk] * 100.0 for t in trials_r]), 0.05, 800.0)
+            ax_b.scatter(np.full(len(vals), i + off) + rng.uniform(-0.055, 0.055, len(vals)),
+                         vals, s=9.5, color=col, alpha=0.65, edgecolor="none", zorder=3)
+            med_v = float(np.median(vals))
+            ax_b.plot([i + off - 0.095, i + off + 0.095], [med_v, med_v], color=col_d, linewidth=1.7, zorder=5)
+
+    ax_b.annotate("Go2 delay-confounded\n" + r"trials (5–6$\times$ cap)",
+                  xy=(2.74, 445), xytext=(1.32, 360),
+                  fontsize=5.0, color=C_TEAL,
+                  arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.7),
                   ha="center", va="center",
-                  bbox=dict(facecolor="white", edgecolor="none", pad=0.6))
+                  bbox=dict(facecolor="white", edgecolor="none", pad=0.5, alpha=0.9))
     ax_b.set_yscale("log")
     ax_b.yaxis.set_minor_formatter(mpl.ticker.NullFormatter())
-    ax_b.set_ylim(0.08, 850)
+    ax_b.set_ylim(0.08, 860)
     ax_b.set_yticks([0.1, 1, 10, 100, 500])
     ax_b.set_yticklabels(["0.1", "1", "10", "100", "500"])
     ax_b.set_xticks(xs)
-    ax_b.set_xticklabels([lbl for _, lbl in params], fontsize=6.0)
+    ax_b.set_xticklabels([lbl for _, lbl in params], fontsize=5.85)
     ax_b.set_ylabel("Relative parameter error (%, log)")
-    ax_b.set_title("Parameter recovery error (med. bar)", loc="left", pad=6)
+    ax_b.set_title("Parameter error (median bar)", loc="left", pad=6)
     ax_b.grid(axis="y", which="major", zorder=0)
     handles_b = [
-        mpl.lines.Line2D([], [], color=C_TEAL, marker="o", linestyle="None", markersize=4.0, label="Go2 (15 trials)"),
-        mpl.lines.Line2D([], [], color=C_VERM, marker="o", linestyle="None", markersize=4.0, label="L7 (15 trials)"),
+        mpl.lines.Line2D([], [], color=C_TEAL, marker="o", linestyle="None", markersize=3.8, label="Go2"),
+        mpl.lines.Line2D([], [], color=C_VERM, marker="o", linestyle="None", markersize=3.8, label="L7 Open"),
+        mpl.lines.Line2D([], [], color=C_BLUE, marker="o", linestyle="None", markersize=3.8, label="L7 CL-PD"),
     ]
-    ax_b.legend(handles=handles_b, loc="lower left", fontsize=5.35, handletextpad=0.3, ncol=2, columnspacing=0.6)
-    panel_tag(ax_b, "b", x=-0.16, y=1.08)
+    ax_b.legend(handles=handles_b, loc="lower left", fontsize=5.15, handletextpad=0.25, ncol=3, columnspacing=0.45)
+    panel_tag(ax_b, "b", x=-0.18, y=1.08)
 
-    # (c) Go2 discrete delay recovery confusion matrix
+    # (c) L7 Closed-Loop PD discrete delay recovery confusion matrix (14/15 exact!)
     ax_c = fig.add_subplot(gs[2])
     cm = np.zeros((3, 3), dtype=int)
-    for t in go2_trials:
+    for t in pd_trials:
         tr = int(t["ground_truth"]["delay_steps"])
         pr = int(t["fitted_params"]["delay_steps"])
         cm[tr, pr] += 1
@@ -967,19 +985,19 @@ def build_fig6() -> None:
                       fontsize=7.2, fontweight="bold", color=tc)
     ax_c.set_xticks([0, 1, 2])
     ax_c.set_yticks([0, 1, 2])
-    ax_c.set_xticklabels(["0", "20", "40"], fontsize=6.0)
-    ax_c.set_yticklabels(["0", "20", "40"], fontsize=6.0)
+    ax_c.set_xticklabels(["0", "20", "40"], fontsize=5.85)
+    ax_c.set_yticklabels(["0", "20", "40"], fontsize=5.85)
     ax_c.set_xlabel("Identified delay (ms)")
     ax_c.set_ylabel("True delay (ms)")
-    exact = int(go2_sum["delay_exact_match_count"])
-    ax_c.set_title(f"Go2 lag ID ({exact}/15 exact)", loc="left", pad=6)
+    exact_pd = int(pd_sum["delay_exact_match_count"])
+    ax_c.set_title(f"L7 CL-PD lag ({exact_pd}/15 exact)", loc="left", pad=6)
     for sp in ax_c.spines.values():
         sp.set_visible(True)
         sp.set_color("#CBD5E1")
         sp.set_linewidth(0.7)
-    panel_tag(ax_c, "c", x=-0.26, y=1.08)
+    panel_tag(ax_c, "c", x=-0.18, y=1.08)
 
-    fig.subplots_adjust(left=0.075, right=0.98, top=0.86, bottom=0.19)
+    fig.subplots_adjust(left=0.072, right=0.985, top=0.86, bottom=0.22)
     save_fig(fig, "fig6_sysid_parameter_recovery")
 
 

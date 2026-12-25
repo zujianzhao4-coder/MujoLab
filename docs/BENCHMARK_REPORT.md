@@ -17,13 +17,13 @@ Setting `JAX_DEFAULT_MATMUL_PRECISION=highest` reduces worst-case JAX-to-ONNX Ru
 | `go2_trot_v1` | `unitree_go2` (12-DoF) | Tesla T4 | 2048 | 22.1 | 51,895 | `1.59e-6` |
 | Track C `C0` (`condim=3`) | `robotera_l7` (29-DoF) | TPU v5e-1 | 2048 | 11.8 | 14,116 | `2.03e-6` |
 | `l7_walk_v3` | `robotera_l7` (12-DoF) | L4 GPU | 2048 | 20.6 | 13,898 | `1.59e-3` |
-| `l7_stand_v1` | `robotera_l7` (12-DoF) | L4 GPU | 2048 | 5.9 | 13,866 | `9.94e-4` |
+| `l7_stand_v1` | `robotera_l7` (12-DoF) | L4 GPU | 2048 | 5.9 | 13,871 | `9.94e-4` |
 | Track C `C3` (`condim=4` + DR) | `robotera_l7` (29-DoF) | TPU v5e-1 | 2048 | 11.8 | 12,543 | `1.91e-6` |
 | Track C `C1` / `C2` (`condim=4`) | `robotera_l7` (29-DoF) | TPU v5e-1 | 2048 | 11.8 | 12,331 | `1.91e-6` |
 | `g1_walk_v1` (2-stage) | `unitree_g1` (12-act.) | Tesla T4 | 2048 | 28.5 | 11,742 | `1.19e-6` |
-| `l7_shanshenbu_v5` | `robotera_l7` (29-DoF) | L4 GPU | 2048 | 17.7 | 11,448 | `1.86e-3` |
+| `l7_shanshenbu_v5` | `robotera_l7` (29-DoF) | L4 GPU | 2048 | 17.7 | 11,445 | `1.86e-3` |
 | `l7_kungfu_kick_v1` (CG 6/6) | `robotera_l7` (29-DoF) | TPU v5e-1 | 2048 | 27.5 | 11,076 | `1.43e-6` |
-| `l7_athletic_jump_v1` | `robotera_l7` (29-DoF) | Tesla T4 | 1024 | 6.9 | 4,943 | `1.19e-6` |
+| `l7_athletic_jump_v1` | `robotera_l7` (29-DoF) | Tesla T4 | 1024 | 6.9 | 4,938 | `1.19e-6` |
 
 *Source*: `benchmarks/results/track_b_cross_embodiment.json`, `benchmarks/results/track_c_contact_ablation_12runs.json`, `policies/*/policy_meta.json`, and `rl_lab/outputs/*/metrics_history.json`. Physics substeps equal `10×` control FPS at `50 Hz` (`sim_dt = 2 ms`).
 
@@ -51,7 +51,7 @@ Key causal findings:
 1. **`condim=4` alone produces a null effect.** `C1` adds `+18.8%` compute cost while leaving stance slip (`+0.19%`), yaw twist (`-1.81%`), and OOD survival (`-1.39 pp`) statistically unchanged.
 2. **Four-corner sole anti-skate and twist shaping cuts skating.** `C2` drops nominal stance slip by **`-64.32%`** (`302.69 → 108.01 mm/s`), 2-cycle slip by `-67.6%` (`318.90 → 103.22 mm/s`), yaw twist by **`-32.09%`**, and surviving OOD grid slip by **`-49.73%`**.
 3. **Domain randomization drives extreme low-friction generalization.** `C3` lifts 24-cell (`μ ∈ {0.15, 0.22, 0.30, 0.50, 0.80, 1.10}` × `payload ∈ {0, 4, 8, 12} kg`) survival to **`84.72 ± 6.36%`** (`+27.78 pp`), hitting `100%` on ice (`μ=0.15, 0 kg` and `+4 kg`) and across the entire wet-marble row (`μ=0.22, 0..+12 kg`) where `C0–C2` fail (`0%` at `μ=0.15`).
-4. **240-iteration budget and high-stiction trade-off.** At 240 iterations under simultaneous randomization, `C3` reaches `245.9 ± 37.9` training episode length (vs `482.4–490.9` for `C0–C2`), producing wider nominal variance (seed 0 ends at `6.22/7.16 s`; seed 1 reaches `67.47 mm/s` slip). At `μ=1.10, +12 kg`, both `C2` and `C3` fail (`0%`), motivating `360–560` iteration production schedules.
+4. **240-iteration budget and high-stiction trade-off.** At 240 iterations under simultaneous randomization, `C3` reaches `245.9 ± 37.9` training episode length (vs `482.4–490.9` for `C0–C2`), producing wider nominal variance (per-seed 1-cycle slip: `67.5 / 123.4 / 288.5 mm/s`; seed 0 ends at `6.22/7.16 s`; seed 1 reaches `67.47 mm/s` slip). At `μ=1.10, +12 kg`, both `C2` and `C3` fail (`0%`), motivating `360–560` iteration production schedules (`l7_shanshenbu_v5` at 360 iters reaches `91.27 mm/s` slip, `6/6` friction, `4/4` payload, and `7/7 READY`).
 5. **Unanimous 20 ms latency cliff.** Across all four conditions, survival stays `100%` for `C0–C2` at `0–10 ms` (with `C2` at `134.9 mm/s` slip vs `504.6 mm/s` on `C0`), then collapses to `0%` at `20 ms` (one full `50 Hz` control period).
 
 ---
@@ -62,19 +62,19 @@ Key causal findings:
 
 | `policy_id` | Robot (DoF) | Obs / Act | Steps (M) | Nominal Key Metric | Slip (mm/s) | 5D Stress QA | 7-Gate Sim2Real | ONNX `|Δ|` |
 | :--- | :--- | :---: | ---: | :--- | ---: | :---: | :---: | ---: |
-| `l7_kungfu_kick_v1` | `robotera_l7` (29) | 163 / 29 | 27.5 | R `65.83 cm` (`100.7%`), L `64.05 cm` (`100.2%`) | 27.7 | 5/5 (`96.4`) | **ready (7/7)** | `1.43e-6` |
-| `l7_athletic_jump_v1` | `robotera_l7` (29) | 163 / 29 | 6.9 | Both feet airborne `20.48 cm` (`0.33 s`/jump) | 14.3 | 3/5 (`52.2`) | blocked (6/7)¹ | `1.19e-6` |
-| `l7_shanshenbu_v5` | `robotera_l7` (29) | 163 / 29 | 17.7 | R lift `11.19 cm`, `330.0 N` mean 8-dir push | 87.8 | 5/5 (`89.9`) | **ready (7/7)** | `1.86e-3` |
+| `l7_kungfu_kick_v1` | `robotera_l7` (29) | 163 / 29 | 27.5 | R `65.95 cm` (`100.8%`), L `65.47 cm` (`102.5%`) | 22.4 | 5/5 (`96.4`) | **ready (7/7)** | `1.43e-6` |
+| `l7_athletic_jump_v1` | `robotera_l7` (29) | 163 / 29 | 6.9 | Both feet airborne `17.69 cm` (R `19.10 cm`) | 13.9 | 3/5 (`52.2`) | blocked (6/7)¹ | `1.19e-6` |
+| `l7_shanshenbu_v5` | `robotera_l7` (29) | 163 / 29 | 17.7 | R lift `11.38 cm`, `327.5 N` mean 8-dir push | 91.3 | 5/5 (`89.9`) | **ready (7/7)** | `1.86e-3` |
 | `l7_walk_v3` | `robotera_l7` (12) | 141 / 12 | 20.6 | `v=0.687 m/s`, `180 N` push | 139.0 | 5/5 (`84.9`) | **ready (7/7)** | `1.59e-3` |
 | `l7_stand_v1` | `robotera_l7` (12) | 141 / 12 | 5.9 | Max tilt `2.74°`, `150 N` push | — | 5/5 (`97.6`) | **ready (7/7)** | `9.94e-4` |
 | `xbot_l_walk_v1` | `robotera_xbot_l` (12) | 705 / 12 | — | Upstream reference (`100 Hz`) | — | — | incomplete (3/7) | — |
-| `g1_walk_v1` | `unitree_g1` (12-act.) | 141 / 12 | 28.5 | `v=0.462 m/s`, `|Δv|=0.012` | 495.8 | 5/5 (READY) | blocked (5/7)² | `1.19e-6` |
-| `go2_trot_v1` | `unitree_go2` (12) | 141 / 12 | 22.1 | `v=0.627 m/s`, `|Δv|=0.027` | 202.2 | 5/5 (READY) | **ready (7/7)** | `1.59e-6` |
+| `g1_walk_v1` | `unitree_g1` (12-act.) | 141 / 12 | 28.5 | `v=0.462 m/s`, `|Δv|=0.012` | 513.5 | 5/5 (READY) | conditional (6/7)² | `1.19e-6` |
+| `go2_trot_v1` | `unitree_go2` (12) | 141 / 12 | 22.1 | `v=0.627 m/s`, `|Δv|=0.027` | 196.7 | 5/5 (READY) | **ready (7/7)** | `1.59e-6` |
 
-- ¹ `l7_athletic_jump_v1` fails Gate 6 (`disturbance_robustness`): `+8 kg` payload fell at `3.34 s` (`80.1°` tilt), `+20 ms` latency hit `64.1°` tilt (`1/4` payload sweep passed).
-- ² `g1_walk_v1` passes all `5/5` stress scenarios, while Gate 5 warns (`85.1%` saturation under high-gain `kp=500` position-mode PD) and Gate 7 checks scalar `action_scale` against G1's 12-element per-joint scale array.
+- ¹ `l7_athletic_jump_v1` fails Gate 6 (`disturbance_robustness`): `+8 kg` stress payload fell at `3.34 s` (`80.1°` tilt), `+20 ms` latency hit `64.1°` tilt (`1/4` payload sweep passed in Track A).
+- ² `g1_walk_v1` passes Gate 7 with per-joint 12-DoF `action_scale` preservation (`[0.18..0.06]`) and all `5/5` stress scenarios, while Gate 5 warns (`83.7%` steady nominal, `85.1%` peak saturation under `80 N` lateral push).
 
-**`l7_kungfu_kick_v1` highlight**: trained for `560` iterations on Cloud TPU v5e-1 (`27.5M` steps, `2633.8 s`), exhibiting a balance phase transition between iterations `340` and `440` (`ep_len = 203.0 → 391.4`, best checkpoint `554` at `497.1`, peak logged `515.8` at iter `532`). Over 2-cycle (`12.0 s`) Full-STL CPU rollout, it executes both kicks with `0` falls, `4.54° / 6.59°` lower/upper RMSE, `31.78 mm/s` skating, and `180.0 N` mean 8-direction push tolerance (`100 N` weakest at single-leg azimuths `135°/180°`).
+**`l7_kungfu_kick_v1` highlight**: trained for `560` iterations on Cloud TPU v5e-1 (`27.5M` steps, `2633.8 s`), exhibiting a balance phase transition between iterations `340` and `440` (`ep_len = 203.0 → 391.4`, best checkpoint `554` at `497.1`, peak logged `515.8` at iter `532`). Over deterministic Full-STL CPU rollout (`10 s` benchmark & `12.0 s` 2-cycle Fig. 4b), it hits R `65.95 cm` (`100.8%`) and L `65.47 cm` (`102.5%`) with `0` falls, `4.18° / 6.23°` lower/upper RMSE, `22.42 mm/s` skating, `6/6` friction, `3/4` payload (`+12 kg` falls at `4.12 s`), and `172.5 N` mean 8-direction push tolerance (`100 N` weakest at single-leg azimuths `135°/180°/225°`).
 
 ---
 
@@ -100,20 +100,20 @@ Bounded Trust-Region Reflective optimization (`scipy.optimize.least_squares(...,
 
 ![15-Trial Real2Sim SysID Parameter Recovery](paper/figures/fig6_sysid_parameter_recovery.png)
 
-| Metric (`N=15` seeds `0..14`) | `unitree_go2` (damped) | `robotera_l7` (zero-damping open-loop) |
-| :--- | ---: | ---: |
-| Val RMSE before — mean ± SD (median) | `14.23 ± 6.19°` (`13.85°`) | `66.31 ± 7.24°` (`67.08°`) |
-| Val RMSE after — mean ± SD (median) | **`1.34 ± 1.93°`** (**`0.62°`**) | `35.44 ± 17.87°` (`33.93°`) |
-| RMSE reduction — median [IQR] | **`95.6%`** `[89.9, 98.0]` | `49.7%` `[18.6, 62.5]` |
-| RMSE reduction — mean ± SD | `80.7 ± 44.7%` | `46.6 ± 25.6%` |
-| Median rel. error: `damping_scale` | **`5.57%`** | `32.81%` |
-| Median rel. error: `kp_scale` | **`5.16%`** | `25.76%` |
-| Median rel. error: `frictionloss` | **`10.67%`** | `98.02%` |
-| Median rel. error: `armature_scale` | `15.51%` | `25.74%` |
-| Discrete lag exact match (`{0,1,2}` steps) | **`12/15` (`80.0%`)** | `7/15` (`46.7%`) |
-| Mean wall time per trial | `2.77 s` | `7.30 s` |
+| Metric (`N=15` identical seeds `0..14`) | `unitree_go2` (damped) | `robotera_l7` (open-loop) | `robotera_l7` (closed-loop PD) |
+| :--- | ---: | ---: | ---: |
+| Val RMSE before — mean ± SD (median) | `14.23 ± 6.19°` (`13.85°`) | `66.31 ± 7.24°` (`67.08°`) | **`2.02 ± 1.06°`** (**`1.52°`**) |
+| Val RMSE after — mean ± SD (median) | `1.34 ± 1.93°` (`0.62°`) | `35.44 ± 17.87°` (`33.93°`) | **`0.58 ± 0.31°`** (**`0.53°`**) |
+| RMSE reduction — median [IQR] | **`95.6%`** `[89.9, 98.0]` | `49.7%` `[18.6, 62.5]` | `76.1%` `[56.7, 83.5]` |
+| RMSE reduction — mean ± SD | `80.7 ± 44.7%` | `46.6 ± 25.6%` | `63.0 ± 35.5%` |
+| Median rel. error: `damping_scale` | **`5.57%`** | `32.81%` | `35.24%` |
+| Median rel. error: `kp_scale` | **`5.16%`** | `25.76%` | **`7.14%`** |
+| Median rel. error: `frictionloss` | **`10.67%`** | `98.02%` | `98.55%` |
+| Median rel. error: `armature_scale` | **`15.51%`** | `25.74%` | **`15.92%`** |
+| Discrete lag exact match (`{0,1,2}` steps) | `12/15` (`80.0%`) | `7/15` (`46.7%`) | **`14/15` (`93.3%`)** |
+| Mean wall time per trial | `2.77 s` | `7.30 s` | `13.23 s` |
 
-All three Go2 lag errors (seeds `2, 4, 6`) map true `20 ms` delay to `0 ms` while pushing `armature_scale` to its upper bound (`5.05–6.0×`), isolating delay--armature confounding. Seed `8` starts near nominal (`3.03° → 5.33°`, `-76.1%`), pulling the mean reduction below the `95.6%` median. On `robotera_l7`, unbraked zero-passive-damping joints hit hard limits under open-loop torque excitation, demonstrating why humanoid SysID requires closed-loop PD trajectory excitation.
+All three Go2 lag errors (seeds `2, 4, 6`) map true `20 ms` delay to `0 ms` while pushing `armature_scale` to its upper bound (`5.05–6.0×`), isolating delay--armature confounding. Seed `8` starts near nominal (`3.03° → 5.33°`, `-76.1%`), pulling the mean reduction below the `95.6%` median. On `robotera_l7`, unbraked zero-passive-damping joints hit hard limits under open-loop torque excitation (`66.31°` baseline RMSE, `7/15` lag), whereas **closed-loop PD trajectory tracking** eliminates joint-stop saturation (`2.02° → 0.58°`), lifts exact lag recovery to **`14/15` (`93.3%`)**, cuts `kp_scale` error `3.6×` (`25.76% → 7.14%`), and matches Go2's `armature_scale` accuracy (`15.92%`), while revealing that active PD feedback masks passive joint damping and sub-Nm `frictionloss` (`98.6%`).
 
 ---
 
