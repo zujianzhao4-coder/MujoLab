@@ -1,0 +1,118 @@
+{
+  "policy_id": "l7_kungfu_kick_v1",
+  "model_id": "robotera_l7",
+  "task": "kungfu_kick",
+  "ref_motion": "kungfu_kick_ref.npz",
+  "cmd_vel": {
+    "vx": 0.0,
+    "vy": 0.0,
+    "yaw_rate": 0.0
+  },
+  "unperturbed": {
+    "survived_sec": 12.0,
+    "target_sec": 12.0,
+    "completion_pct": 100.0,
+    "survived_full": true,
+    "fell": false,
+    "lower_joint_rmse_rad": 0.0792,
+    "lower_joint_rmse_deg": 4.54,
+    "upper_joint_rmse_rad": 0.115,
+    "upper_joint_rmse_deg": 6.59,
+    "mean_tilt_deg": 2.16,
+    "max_tilt_deg": 10.41,
+    "mean_base_z": 0.8571,
+    "mean_vel_err_mps": 0.2166,
+    "v_lat_range_mps": [
+      -0.393,
+      0.396
+    ],
+    "mean_foot_skating_mm_s": 31.78,
+    "mean_torque_rms_nm": 21.21
+  },
+  "motion_fidelity": {
+    "pelvis_lat_travel_m": 0.3804,
+    "ref_pelvis_lat_travel_m": 0.193,
+    "lat_travel_ratio_pct": 197.1,
+    "pelvis_crouch_m": 0.0975,
+    "ref_pelvis_crouch_m": 0.035,
+    "crouch_ratio_pct": 278.5,
+    "right_foot_max_lift_m": 0.6583,
+    "ref_right_foot_max_lift_m": 0.654,
+    "foot_lift_ratio_pct": 100.7,
+    "lower_span_ratio_pct": 98.6,
+    "upper_span_ratio_pct": 100.0,
+    "worst_joints": [
+      {
+        "joint": "right_knee_joint",
+        "ref_span_rad": 1.03,
+        "actual_span_rad": 0.949,
+        "ratio_pct": 92.1
+      },
+      {
+        "joint": "left_knee_joint",
+        "ref_span_rad": 0.97,
+        "actual_span_rad": 0.922,
+        "ratio_pct": 95.1
+      },
+      {
+        "joint": "right_shoulder_pitch_joint",
+        "ref_span_rad": 0.63,
+        "actual_span_rad": 0.669,
+        "ratio_pct": 106.2
+      },
+      {
+        "joint": "left_hip_pitch_joint",
+        "ref_span_rad": 1.08,
+        "actual_span_rad": 1.226,
+        "ratio_pct": 113.5
+      },
+      {
+        "joint": "right_hip_pitch_joint",
+        "ref_span_rad": 1.18,
+        "actual_span_rad": 1.34,
+        "ratio_pct": 113.5
+      }
+    ],
+    "pass_verdict": "PASS",
+    "left_foot_max_lift_m": 0.6405,
+    "ref_left_foot_max_lift_m": 0.639,
+    "left_foot_lift_ratio_pct": 100.2,
+    "both_feet_max_air_m": 0.0,
+    "ref_both_feet_max_air_m": 0.002
+  },
+  "max_survived_push_n": 120.0,
+  "push_sweep": [
+    {
+      "force_n": 40.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 60.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 80.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 100.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    },
+    {
+      "force_n": 120.0,
+      "forward_ok": true,
+      "lateral_ok": true,
+      "both_ok": true
+    }
+  ],
+  "mp4": null,
+  "contact_sheet": "policies/l7_kungfu_kick_v1/contact_sheet.png"
+}

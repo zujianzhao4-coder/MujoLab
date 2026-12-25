@@ -40,6 +40,16 @@ from studio.policy.runner import PolicyRunner
 
 SOLE_LOCAL = np.array([0.0394, 0.0, -0.0680], dtype=np.float64)
 CONTACT_SHEET_TIMES: tuple[float, ...] = (0.0, 1.3, 2.7, 4.2, 5.8, 6.4)
+TASK_DEFAULT_REFS: dict[str, str] = {
+    "shanshenbu": "shanshenbu_ref.npz",
+    "athletic_jump": "athletic_jump_ref.npz",
+    "kungfu_kick": "kungfu_kick_ref.npz",
+}
+TASK_CONTACT_TIMES: dict[str, tuple[float, ...]] = {
+    "shanshenbu": (0.0, 1.3, 2.7, 4.2, 5.8, 6.4),
+    "athletic_jump": (0.0, 1.0, 1.7, 2.05, 2.5, 3.8),
+    "kungfu_kick": (0.0, 1.0, 1.94, 2.8, 3.8, 4.54),
+}
 CONTACT_TILE_SIZE: tuple[int, int] = (640, 420)
 CONTACT_CAM_AZIMUTH = 240.0
 CONTACT_CAM_ELEVATION = -12.0
@@ -76,6 +86,7 @@ def _compose_contact_sheet(
     policy_id: str,
     fidelity: dict[str, Any] | None = None,
     tile_size: tuple[int, int] = CONTACT_TILE_SIZE,
+    sheet_times: tuple[float, ...] = CONTACT_SHEET_TIMES,
 ) -> Path:
     """Render a crisp 2x3 keyframe contact sheet with telemetry overlays via Pillow."""
     from PIL import Image, ImageDraw
@@ -134,7 +145,7 @@ def _compose_contact_sheet(
         y0 = header_h + pad + r_idx * (tile_h + pad)
 
         item = captures[idx_tile] if idx_tile < len(captures) else {
-            "t_sec": CONTACT_SHEET_TIMES[idx_tile],
+            "t_sec": sheet_times[idx_tile],
             "rgb": None,
             "z_m": 0.0,
             "rfz_cm": 0.0,
@@ -230,6 +241,9 @@ def _compute_motion_fidelity(
     ref_rf: np.ndarray,
     joint_names: list[str],
     hz: float,
+    lfoot_z_hist: list[float] | None = None,
+    ref_lf: np.ndarray | None = None,
+    task: str = "shanshenbu",
 ) -> dict[str, Any]:
     """Audit real physical motion fidelity against the 50 Hz reference trajectory.
 
@@ -275,10 +289,28 @@ def _compute_motion_fidelity(
     actual_lat_travel = float(np.max(lat_arr) - np.min(lat_arr))
     actual_crouch = float(np.max(z_arr) - np.min(z_arr))
     actual_rf_lift = float(max(0.0, np.max(rf_arr)))
+    ref_lf_lift = (
+        float(np.max(ref_lf[ref_skip:, 2]))
+        if (ref_lf is not None and n_ref > ref_skip)
+        else 0.0
+    )
+    actual_lf_lift = (
+        float(max(0.0, np.max(np.asarray(lfoot_z_hist[skip:], dtype=np.float64))))
+        if (lfoot_z_hist is not None and len(lfoot_z_hist) > skip)
+        else 0.0
+    )
+    lf_lift_ratio = (100.0 * actual_lf_lift / max(ref_lf_lift, 1e-4)) if ref_lf_lift > 1e-4 else 0.0
+    both_air_max = 0.0
+    ref_both_air_max = 0.0
+    if lfoot_z_hist is not None and len(lfoot_z_hist) > skip:
+        lf_arr = np.asarray(lfoot_z_hist[skip:], dtype=np.float64)
+        both_air_max = float(max(0.0, np.max(np.minimum(lf_arr, rf_arr))))
+    if ref_lf is not None and n_ref > ref_skip:
+        ref_both_air_max = float(max(0.0, np.max(np.minimum(ref_lf[ref_skip:, 2], ref_rf[ref_skip:, 2]))))
 
-    lat_ratio = (100.0 * actual_lat_travel / max(ref_lat_travel, 1e-4))
-    crouch_ratio = (100.0 * actual_crouch / max(ref_crouch, 1e-4))
-    lift_ratio = (100.0 * actual_rf_lift / max(ref_rf_lift, 1e-4))
+    lat_ratio = (100.0 * actual_lat_travel / ref_lat_travel) if ref_lat_travel >= 0.02 else 0.0
+    crouch_ratio = (100.0 * actual_crouch / ref_crouch) if ref_crouch >= 0.01 else 0.0
+    lift_ratio = (100.0 * actual_rf_lift / ref_rf_lift) if ref_rf_lift >= 0.01 else 0.0
 
     # Per-joint span audit against the full reference span after settle
     ref_slice = ref_q[ref_skip:, : q_arr.shape[1]]
@@ -315,6 +347,24 @@ def _compute_motion_fidelity(
 
     if not survived_full:
         verdict = "FELL"
+    elif task == "kungfu_kick":
+        kick_ok = (
+            lower_span_pct >= 55.0
+            and upper_span_pct >= 50.0
+            and actual_rf_lift >= 0.35
+            and actual_lf_lift >= 0.35
+            and lift_ratio >= 55.0
+            and lf_lift_ratio >= 55.0
+        )
+        verdict = "PASS" if kick_ok else "UNDER_AMPLITUDE"
+    elif task == "athletic_jump":
+        jump_ok = (
+            lower_span_pct >= 55.0
+            and upper_span_pct >= 50.0
+            and crouch_ratio >= 50.0
+            and both_air_max >= 0.08
+        )
+        verdict = "PASS" if jump_ok else "UNDER_AMPLITUDE"
     elif (
         lower_span_pct >= 60.0
         and upper_span_pct >= 55.0
@@ -326,7 +376,7 @@ def _compute_motion_fidelity(
     else:
         verdict = "UNDER_AMPLITUDE"
 
-    return {
+    out = {
         "pelvis_lat_travel_m": round(actual_lat_travel, 4),
         "ref_pelvis_lat_travel_m": round(ref_lat_travel, 4),
         "lat_travel_ratio_pct": round(lat_ratio, 1),
@@ -341,14 +391,22 @@ def _compute_motion_fidelity(
         "worst_joints": worst_joints,
         "pass_verdict": verdict,
     }
+    if lfoot_z_hist is not None and ref_lf is not None:
+        out["left_foot_max_lift_m"] = round(actual_lf_lift, 4)
+        out["ref_left_foot_max_lift_m"] = round(ref_lf_lift, 4)
+        out["left_foot_lift_ratio_pct"] = round(lf_lift_ratio, 1)
+        out["both_feet_max_air_m"] = round(both_air_max, 4)
+        out["ref_both_feet_max_air_m"] = round(ref_both_air_max, 4)
+    return out
 
 
 def evaluate_shanshenbu(
     policy_dir: Path,
     ref_npz: Path | None = None,
-    duration_sec: float = 7.16,
+    duration_sec: float | None = None,
     export_mp4: bool = True,
     *,
+    task: str | None = None,
     save_report: bool = True,
     contact_sheet: Path | None = None,
 ) -> dict[str, Any]:
@@ -357,18 +415,36 @@ def evaluate_shanshenbu(
     if not onnx_files or not meta_file.is_file():
         raise FileNotFoundError(f"Missing policy.onnx or policy_meta.json in {policy_dir}")
 
+    meta_raw = json.loads(meta_file.read_text(encoding="utf-8"))
+    resolved_task = (task or str(meta_raw.get("train_task") or "shanshenbu")).strip().lower()
     if ref_npz is None:
-        bundled = policy_dir / "ref_motion.npz"
-        ref_npz = bundled if bundled.is_file() else (ROOT_DIR / "rl_lab" / "assets" / "shanshenbu_ref.npz")
+        ref_candidates = []
+        meta_ref = str(meta_raw.get("ref_motion_file") or meta_raw.get("ref_motion") or "").strip()
+        if meta_ref:
+            ref_candidates.append(policy_dir / meta_ref)
+            ref_candidates.append(ROOT_DIR / "rl_lab" / "assets" / meta_ref)
+        ref_candidates.append(policy_dir / "ref_motion.npz")
+        if resolved_task in TASK_DEFAULT_REFS:
+            ref_candidates.append(ROOT_DIR / "rl_lab" / "assets" / TASK_DEFAULT_REFS[resolved_task])
+        ref_candidates.append(ROOT_DIR / "rl_lab" / "assets" / "shanshenbu_ref.npz")
+        ref_npz = next((c for c in ref_candidates if c.is_file()), ref_candidates[-1])
 
     ref = np.load(ref_npz)
     ref_q = np.asarray(ref["q_joints"], dtype=np.float64)      # (T, 29)
     ref_qpos = np.asarray(ref["qpos"], dtype=np.float64)       # (T, 36)
     ref_vh = np.asarray(ref["v_heading"], dtype=np.float64)    # (T, 3)
     ref_pz = np.asarray(ref["pelvis_z"], dtype=np.float64)     # (T,)
+    ref_lf = np.asarray(ref["lfoot_rel"], dtype=np.float64)    # (T, 3)
     ref_rf = np.asarray(ref["rfoot_rel"], dtype=np.float64)    # (T, 3)
     T_ref = len(ref_q)
     t_cyc = max(1, T_ref - 1)
+    if duration_sec is None:
+        ref_dur = float(ref["duration"][0]) if "duration" in ref else (t_cyc * 0.02)
+        duration_sec = 7.16 if resolved_task == "shanshenbu" else ref_dur
+    sheet_times = TASK_CONTACT_TIMES.get(
+        resolved_task,
+        tuple(round(duration_sec * f, 2) for f in (0.0, 0.18, 0.36, 0.54, 0.72, 0.90)),
+    )
 
     runner = PolicyRunner()
     contact_captures: list[dict[str, Any]] = []
@@ -437,7 +513,7 @@ def evaluate_shanshenbu(
             captured_by_t: dict[float, dict[str, Any]] = {}
             last_fall_snap: dict[str, Any] | None = None
             if capture_keyframes:
-                for t_mark in CONTACT_SHEET_TIMES:
+                for t_mark in sheet_times:
                     step_mark = int(round(t_mark * hz))
                     target_step_map.setdefault(step_mark, []).append(t_mark)
                 if 0 in target_step_map:
@@ -450,6 +526,7 @@ def evaluate_shanshenbu(
             tilts, zs, lower_sq, upper_sq, vel_errs, v_lats, slip_mm_s, torques = [], [], [], [], [], [], [], []
             q_hist: list[np.ndarray] = []
             lat_hist: list[float] = []
+            lf_z_hist: list[float] = []
             rf_z_hist: list[float] = []
             survived = 0
             fell = False
@@ -492,6 +569,7 @@ def evaluate_shanshenbu(
                 if collect_fidelity:
                     q_hist.append(q_now)
                     lat_hist.append(float(np.dot(d.xpos[runner._base_body_id, :2] - p0_xy, left0)))
+                    lf_z_hist.append(float(lp[2]))
                     rf_z_hist.append(float(rp[2]))
 
                 step_num = k + 1
@@ -510,7 +588,7 @@ def evaluate_shanshenbu(
             if capture_keyframes:
                 fell_t = round(survived / hz, 2)
                 contact_captures.clear()
-                for t_mark in CONTACT_SHEET_TIMES:
+                for t_mark in sheet_times:
                     if t_mark in captured_by_t:
                         contact_captures.append(captured_by_t[t_mark])
                     elif fell and last_fall_snap is not None:
@@ -564,12 +642,15 @@ def evaluate_shanshenbu(
                     pelvis_lat_hist=lat_hist,
                     pelvis_z_hist=zs,
                     rfoot_z_hist=rf_z_hist,
+                    lfoot_z_hist=lf_z_hist,
                     ref_q=ref_q,
                     ref_qpos=ref_qpos,
                     ref_pz=ref_pz,
+                    ref_lf=ref_lf,
                     ref_rf=ref_rf,
                     joint_names=joint_names,
                     hz=hz,
+                    task=resolved_task,
                 )
                 if collect_fidelity
                 else None
@@ -587,6 +668,7 @@ def evaluate_shanshenbu(
                 Path(contact_sheet),
                 policy_id=str(init_st.get("policy_id") or policy_dir.name),
                 fidelity=motion_fidelity,
+                sheet_times=sheet_times,
             )
 
         push_sweep = []
@@ -610,7 +692,8 @@ def evaluate_shanshenbu(
     report: dict[str, Any] = {
         "policy_id": init_st.get("policy_id"),
         "model_id": init_st.get("model_id"),
-        "task": "shanshenbu",
+        "task": resolved_task,
+        "ref_motion": ref_npz.name,
         "cmd_vel": {"vx": 0.0, "vy": 0.0, "yaw_rate": 0.0},
         "unperturbed": unperturbed,
         "motion_fidelity": motion_fidelity,
@@ -659,7 +742,20 @@ def main() -> None:
     )
     p.add_argument("--policy-id", type=str, default=None, help="Policy ID under rl_lab/outputs/<id> or policies/<id>")
     p.add_argument("--policy-dir", type=Path, default=None, help="Explicit path to policy output directory")
-    p.add_argument("--duration", type=float, default=7.16, help="Evaluation rollout duration in seconds (default: 7.16)")
+    p.add_argument(
+        "--task",
+        type=str,
+        choices=("shanshenbu", "athletic_jump", "kungfu_kick"),
+        default=None,
+        help="Skill task (auto-detected from policy_meta.json train_task if omitted)",
+    )
+    p.add_argument("--ref-npz", type=Path, default=None, help="Optional explicit reference trajectory npz path")
+    p.add_argument(
+        "--duration",
+        type=float,
+        default=None,
+        help="Evaluation rollout duration in seconds (default: 7.16 for shanshenbu, else reference duration)",
+    )
     p.add_argument(
         "--save-report",
         action="store_true",
@@ -696,8 +792,10 @@ def main() -> None:
 
     rep = evaluate_shanshenbu(
         policy_dir,
+        ref_npz=args.ref_npz,
         duration_sec=args.duration,
         export_mp4=export_mp4,
+        task=args.task,
         save_report=save_report,
         contact_sheet=contact_sheet_path,
     )
