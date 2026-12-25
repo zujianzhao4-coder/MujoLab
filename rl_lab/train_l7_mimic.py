@@ -283,11 +283,19 @@ def build_mimic_tracking_obs_np(
     return np.clip(obs, -CLIP_OBS, CLIP_OBS)
 
 
+MIMIC_TASK_NAMES: dict[str, str] = {
+    "shanshenbu": "RobotEra L7 全身 BeyondMimic (闪身步 29-DoF)",
+    "athletic_jump": "RobotEra L7 全身 BeyondMimic (蓄力深蹲纵跳 29-DoF)",
+    "kungfu_kick": "RobotEra L7 全身 BeyondMimic (单腿高鞭腿连击 29-DoF)",
+}
+
+
 def build_mimic_policy_meta(
     policy_id: str,
     name: str,
     default_dof_pos: list[float],
     cycle_time: float,
+    ref_motion_file: str = "ref_motion.npz",
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Generate a 29-DoF ``policy_meta.json`` compatible with ``studio/policy/runner.py``."""
@@ -299,7 +307,7 @@ def build_mimic_policy_meta(
         "license": "MIT",
         "obs_adapter": OBS_ADAPTER,
         "action_mode": ACTION_MODE,
-        "ref_motion_file": "ref_motion.npz",
+        "ref_motion_file": ref_motion_file,
         "lookahead_steps": LOOKAHEAD_STEPS,
         "obs_dim": OBS_DIM,
         "single_obs_dim": SINGLE_OBS_DIM,
@@ -618,11 +626,12 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     ref_lfoot_rel_j = jnp.asarray(ref_lfoot_rel_np, dtype=jnp.float32)
     ref_rfoot_rel_j = jnp.asarray(ref_rfoot_rel_np, dtype=jnp.float32)
 
-    # Dynamic-frame weighted RSI distribution (concentrates resets on explosive bursts)
+    # Dynamic-frame weighted RSI distribution (concentrates resets on explosive bursts & kicks)
     f0_low_mse = np.mean((ref_q_joints_np[:cycle_len, :12] - ref_q_joints_np[0, :12]) ** 2, axis=1)
     f0_up_mse = np.mean((ref_q_joints_np[:cycle_len, 12:] - ref_q_joints_np[0, 12:]) ** 2, axis=1)
     is_dyn = (
-        (ref_rfoot_rel_np[:cycle_len, 2] > 0.02)
+        (ref_lfoot_rel_np[:cycle_len, 2] > 0.02)
+        | (ref_rfoot_rel_np[:cycle_len, 2] > 0.02)
         | (np.abs(ref_v_heading_np[:cycle_len, 1]) > 0.25)
         | (f0_low_mse > 0.015)
         | (f0_up_mse > 0.03)
@@ -1036,6 +1045,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             "r_dq": r_dq,
             "r_root_vel": r_root_vel + r_omega_z,
             "r_feet_pos": r_feet_pos,
+            "r_contact_match": r_contact_match,
             "r_upright": r_root_ori + r_root_z,
             "r_reg": r_slip + r_act_rate + r_torque,
             "pelvis_z": jnp.where(is_finite, pelvis_z, 0.0),
@@ -1045,6 +1055,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             "lower_err_rad": jnp.where(is_finite, jnp.sqrt(q_low_err2 + 1e-8), 2.0),
             "upper_err_rad": jnp.where(is_finite, jnp.sqrt(q_up_err2 + 1e-8), 2.0),
             "feet_err_m": jnp.where(is_finite, jnp.sqrt(0.5 * feet_err2 + 1e-8), 1.0),
+            "lfoot_z": jnp.where(is_finite, lfoot[2], 0.0),
             "rfoot_z": jnp.where(is_finite, rfoot[2], 0.0),
             "abs_v_lat": jnp.where(is_finite, jnp.abs(v_lat), 0.0),
             "slip_mps": jnp.where(is_finite, slip_speed, 0.0),
@@ -1347,6 +1358,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             "dq": round(float(jnp.mean(info["r_dq"])), 3),
             "root_vel": round(float(jnp.mean(info["r_root_vel"])), 3),
             "feet_pos": round(float(jnp.mean(info["r_feet_pos"])), 3),
+            "contact_match": round(float(jnp.mean(info["r_contact_match"])), 3),
             "upright": round(float(jnp.mean(info["r_upright"])), 3),
             "reg": round(float(jnp.mean(info["r_reg"])), 3),
         }
@@ -1365,6 +1377,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             "r_dq": reward_terms["dq"],
             "r_root_vel": reward_terms["root_vel"],
             "r_feet_pos": reward_terms["feet_pos"],
+            "r_contact_match": reward_terms["contact_match"],
             "r_upright": reward_terms["upright"],
             "r_reg": reward_terms["reg"],
             "pelvis_z": round(float(jnp.mean(info["pelvis_z"])), 3),
@@ -1374,6 +1387,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             "lower_err_rad": round(float(jnp.mean(info["lower_err_rad"])), 4),
             "upper_err_rad": round(float(jnp.mean(info["upper_err_rad"])), 4),
             "feet_err_m": round(float(jnp.mean(info["feet_err_m"])), 4),
+            "lfoot_z_max": round(float(jnp.max(info["lfoot_z"])), 4),
             "rfoot_z_max": round(float(jnp.max(info["rfoot_z"])), 4),
             "v_lat_p95": round(float(jnp.percentile(info["abs_v_lat"], 95)), 3),
             "slip_mps": round(float(jnp.mean(info["slip_mps"])), 3),
@@ -1393,6 +1407,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 reward_terms["q_lower"]
                 + reward_terms["q_upper"]
                 + reward_terms["feet_pos"]
+                + reward_terms["contact_match"]
                 + reward_terms["root_vel"]
                 + reward_terms["upright"]
                 + reward_terms["reg"]
@@ -1428,6 +1443,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 "lower_err_rad": row["lower_err_rad"],
                 "upper_err_rad": row["upper_err_rad"],
                 "feet_err_m": row["feet_err_m"],
+                "lfoot_z_max": row["lfoot_z_max"],
                 "rfoot_z_max": row["rfoot_z_max"],
                 "v_lat_p95": row["v_lat_p95"],
                 "slip_mps": row["slip_mps"],
@@ -1471,32 +1487,43 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         expected_outputs=np.asarray(jax_mean_out),
     )
 
-    ref_bundle_path = out_dir / "ref_motion.npz"
+    ref_bundle_path = out_dir / ref_path.name
     if ref_path.resolve() != ref_bundle_path.resolve():
         shutil.copy2(ref_path, ref_bundle_path)
 
+    gpu_info = query_gpu_telemetry()
+    gpu_name = str(gpu_info.get("name") or "unknown")
+    steps_per_sec = round(total_env_steps / max(total_time, 1e-6), 1)
     policy_id = args.policy_id or f"l7_{args.task}_v1"
-    policy_name = args.policy_name or "RobotEra L7 全身 BeyondMimic (闪身步 29-DoF)"
+    policy_name = args.policy_name or MIMIC_TASK_NAMES.get(
+        args.task, f"RobotEra L7 全身 BeyondMimic ({args.task} 29-DoF)"
+    )
     meta = build_mimic_policy_meta(
         policy_id=policy_id,
         name=policy_name,
         default_dof_pos=default_dof_list,
         cycle_time=cycle_time,
+        ref_motion_file=ref_path.name,
         extra={
             "obs_adapter": OBS_ADAPTER,
             "action_mode": ACTION_MODE,
-            "ref_motion_file": "ref_motion.npz",
+            "ref_motion_file": ref_path.name,
             "lookahead_steps": LOOKAHEAD_STEPS,
             "single_obs_dim": SINGLE_OBS_DIM,
             "frame_stack": FRAME_STACK,
             "obs_dim": OBS_DIM,
             "train_task": args.task,
             "ref_motion": ref_path.name,
+            "seed": int(args.seed),
+            "gpu_name": gpu_name,
             "train_iterations": int(args.iterations),
             "best_checkpoint_iter": int(best_iter),
             "train_num_envs": int(args.num_envs),
             "train_total_steps": int(total_env_steps),
+            "total_env_steps": int(total_env_steps),
             "train_elapsed_sec": round(total_time, 1),
+            "wall_clock_s": round(total_time, 1),
+            "steps_per_sec": steps_per_sec,
             "onnx_verify_max_diff": float(f"{max_diff:.2e}"),
             "reward_config": rcfg.to_dict(),
             "final_metrics": history[-1] if history else {},
@@ -1512,6 +1539,14 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 "policy_id": policy_id,
                 "task": args.task,
                 "ref_motion": ref_path.name,
+                "seed": int(args.seed),
+                "gpu_name": gpu_name,
+                "num_envs": int(args.num_envs),
+                "iterations": int(args.iterations),
+                "best_checkpoint_iter": int(best_iter),
+                "total_env_steps": int(total_env_steps),
+                "wall_clock_s": round(total_time, 1),
+                "steps_per_sec": steps_per_sec,
                 "elapsed_sec": round(total_time, 1),
                 "reward_config": rcfg.to_dict(),
                 "history": history,

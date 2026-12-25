@@ -27,6 +27,11 @@ from typing import Any, Callable
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 RL_DIR = ROOT_DIR / "rl_lab"
+MIMIC_DEFAULT_REFS: dict[str, str] = {
+    "shanshenbu": "shanshenbu_ref.npz",
+    "athletic_jump": "athletic_jump_ref.npz",
+    "kungfu_kick": "kungfu_kick_ref.npz",
+}
 
 
 def _find_colab() -> str:
@@ -372,7 +377,14 @@ def launch_training(args: argparse.Namespace) -> Path:
     out_local.mkdir(parents=True, exist_ok=True)
     remote_work = "/content/rl_lab"
     remote_out = f"{remote_work}/out"
-    is_mimic = args.task == "shanshenbu"
+    is_mimic = args.task in MIMIC_DEFAULT_REFS
+    ref_local: Path | None = None
+    if is_mimic:
+        ref_local = (
+            Path(args.ref_npz).resolve()
+            if args.ref_npz
+            else (RL_DIR / "assets" / MIMIC_DEFAULT_REFS[args.task]).resolve()
+        )
     live_status = _LiveStatusWriter(
         out_local,
         policy_id=policy_id,
@@ -428,7 +440,7 @@ print("Ready! JAX:", jax.__version__, "devices:", jax.devices(), "| MuJoCo:", mu
         finally:
             setup_script.unlink(missing_ok=True)
 
-        # 2. Upload clean scripts & MJX XML (+ shanshenbu reference pack when mimic)
+        # 2. Upload clean scripts & MJX XML (+ mimic reference pack when mimic)
         live_status.set_stage("starting", "正在上传训练脚本与 MJX 模型资产")
         uploads = [
             (RL_DIR / "config.py", f"{remote_work}/config.py"),
@@ -436,7 +448,7 @@ print("Ready! JAX:", jax.__version__, "devices:", jax.devices(), "| MuJoCo:", mu
         ]
         remote_ref_npz = ""
         if is_mimic:
-            ref_local = Path(args.ref_npz).resolve()
+            assert ref_local is not None
             if not ref_local.is_file():
                 raise FileNotFoundError(f"Missing DeepMimic reference npz: {ref_local}")
             remote_ref_npz = f"{remote_work}/assets/{ref_local.name}"
@@ -550,12 +562,19 @@ if rc != 0:
             raise RuntimeError(f"Downloaded policy.onnx is missing or corrupt: {onnx_local}")
 
         if is_mimic:
+            assert ref_local is not None
+            local_ref_out = out_local / ref_local.name
             dl_ref = _run(
-                [colab_bin, "download", "-s", session, f"{remote_out}/ref_motion.npz", str(out_local / "ref_motion.npz")],
+                [colab_bin, "download", "-s", session, f"{remote_out}/{ref_local.name}", str(local_ref_out)],
                 check=False,
             )
-            if dl_ref.returncode != 0 or not (out_local / "ref_motion.npz").is_file():
-                shutil.copy2(ref_local, out_local / "ref_motion.npz")
+            if dl_ref.returncode != 0 or not local_ref_out.is_file():
+                dl_legacy = _run(
+                    [colab_bin, "download", "-s", session, f"{remote_out}/ref_motion.npz", str(local_ref_out)],
+                    check=False,
+                )
+                if dl_legacy.returncode != 0 or not local_ref_out.is_file():
+                    shutil.copy2(ref_local, local_ref_out)
 
         # Also install into Studio policies/ directory if requested
         if args.install_policy:
@@ -563,10 +582,14 @@ if rc != 0:
             pol_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(out_local / "policy.onnx", pol_dir / "policy.onnx")
             shutil.copy2(out_local / "policy_meta.json", pol_dir / "policy_meta.json")
-            if (out_local / "ref_motion.npz").is_file():
-                shutil.copy2(out_local / "ref_motion.npz", pol_dir / "ref_motion.npz")
-            elif is_mimic and ref_local.is_file():
-                shutil.copy2(ref_local, pol_dir / "ref_motion.npz")
+            if (out_local / "metrics_history.json").is_file():
+                shutil.copy2(out_local / "metrics_history.json", pol_dir / "metrics_history.json")
+            if is_mimic and ref_local is not None:
+                src_ref = out_local / ref_local.name
+                if src_ref.is_file():
+                    shutil.copy2(src_ref, pol_dir / ref_local.name)
+                elif ref_local.is_file():
+                    shutil.copy2(ref_local, pol_dir / ref_local.name)
             print(f"[Studio] Installed policy bundle into {pol_dir}", flush=True)
 
         live_status.set_stage("completed", "训练完成并已保存策略产物")
@@ -588,12 +611,17 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--gpu", type=str, default="L4", choices=("T4", "L4", "A100", "H100"))
     p.add_argument("--session", type=str, default="l7-rl-lab")
     p.add_argument("--keep-session", action="store_true", help="Keep Colab GPU alive after run for fast follow-up runs")
-    p.add_argument("--task", type=str, choices=("stand", "walk", "shanshenbu"), default="stand")
+    p.add_argument(
+        "--task",
+        type=str,
+        choices=("stand", "walk", "shanshenbu", "athletic_jump", "kungfu_kick"),
+        default="stand",
+    )
     p.add_argument(
         "--ref-npz",
         type=str,
-        default=str(RL_DIR / "assets" / "shanshenbu_ref.npz"),
-        help="Reference motion npz (used when --task shanshenbu)",
+        default="",
+        help="Reference motion npz (defaults to rl_lab/assets/<task>_ref.npz for mimic tasks)",
     )
     p.add_argument("--num-envs", type=int, default=2048)
     p.add_argument("--iterations", type=int, default=120)
