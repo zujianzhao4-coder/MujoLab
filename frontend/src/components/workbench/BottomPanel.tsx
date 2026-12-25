@@ -119,7 +119,7 @@ export const BottomPanel: React.FC<BottomPanelProps> = ({
       <div className="h-[30px] px-2 bg-[var(--ide-rail)] border-b border-[var(--ide-border)] flex items-center justify-between gap-2 shrink-0 select-none">
         <div className="flex items-center gap-0.5">
           {[
-            { id: 'problems' as BottomTabId, label: '问题与门禁', count: problems.length, icon: AlertTriangle },
+            { id: 'problems' as BottomTabId, label: '问题与检查', count: problems.length, icon: AlertTriangle },
             { id: 'telemetry' as BottomTabId, label: '实时遥测波形', count: 0, icon: Activity },
             { id: 'terminal' as BottomTabId, label: '终端', count: 0, icon: TerminalIcon },
           ].map((tab) => {
@@ -181,7 +181,7 @@ export const BottomPanel: React.FC<BottomPanelProps> = ({
           <div className="w-full h-full overflow-y-auto divide-y divide-[var(--ide-border)]">
             {problems.length === 0 ? (
               <div className="h-full flex items-center justify-center text-xs text-[var(--ide-ink-subtle)]">
-                当前工作区无未通过的门禁或物理异常。
+                当前工作区无未通过的检查项或物理异常。
               </div>
             ) : (
               problems.map((p) => (

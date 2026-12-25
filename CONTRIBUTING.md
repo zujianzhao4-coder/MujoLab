@@ -5,8 +5,8 @@
 ## 本地开发环境
 
 ```bash
-git clone https://github.com/zujianzhao4-coder/robotera-mujoco-studio.git
-cd mujolab
+git clone https://github.com/zujianzhao4-coder/MujoLab.git
+cd MujoLab
 
 # 1. 创建独立 Python 3.12 虚拟环境并安装锁定依赖
 python3.12 -m venv .venv

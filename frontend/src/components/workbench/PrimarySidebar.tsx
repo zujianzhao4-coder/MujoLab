@@ -756,7 +756,7 @@ export const PrimarySidebar: React.FC<PrimarySidebarProps> = ({
                 className="py-1.5 px-2 rounded bg-[var(--ide-accent)] hover:bg-[var(--ide-accent-hover)] text-white text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                7 项门禁
+                7 项检查
               </button>
               <button
                 type="button"
@@ -772,7 +772,7 @@ export const PrimarySidebar: React.FC<PrimarySidebarProps> = ({
             <div className="space-y-1 pt-1">
               <div className="flex items-center justify-between px-0.5">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ide-ink-subtle)]">
-                  Sim2Real 门禁摘要
+                  Sim2Real 检查摘要
                 </span>
                 {readinessReport && (
                   <span
@@ -835,7 +835,7 @@ export const PrimarySidebar: React.FC<PrimarySidebarProps> = ({
                 type="button"
                 onClick={() =>
                   onAskAgent(
-                    `请对 ${activeRlRunId} 做 DR 域随机化鲁棒性扫描（摩擦/质量网格）并结合当前 Sim2Real 门禁给出真机部署改进建议。`,
+                    `请对 ${activeRlRunId} 做 DR 域随机化鲁棒性扫描（摩擦/质量网格）并结合当前 Sim2Real 检查结果给出真机部署改进建议。`,
                     { run_id: activeRlRunId },
                   )
                 }

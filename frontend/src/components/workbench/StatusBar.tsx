@@ -79,7 +79,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         <button
           type="button"
           onClick={onOpenProblems}
-          title="打开底部「问题与门禁」面板"
+          title="打开底部「问题与检查」面板"
           className="inline-flex items-center gap-1.5 hover:text-[var(--ide-ink)] transition cursor-pointer whitespace-nowrap"
         >
           <span

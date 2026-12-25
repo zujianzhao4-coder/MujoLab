@@ -13,7 +13,7 @@ from typing import Any
 from studio.core.config import ROOT_DIR
 
 APP_NAME = "MujoLab"
-DEFAULT_UPDATE_REPO = "zujianzhao4-coder/robotera-mujoco-studio"
+DEFAULT_UPDATE_REPO = "zujianzhao4-coder/MujoLab"
 _FALLBACK_VERSION = "2.2.0"
 
 _SEMVER_RE = re.compile(

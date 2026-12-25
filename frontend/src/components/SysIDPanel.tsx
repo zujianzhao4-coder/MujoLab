@@ -300,26 +300,26 @@ export const SysIDPanel: React.FC<SysIDPanelProps> = ({ models, activeModelId, o
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="p-3 rounded-md bg-[var(--ide-panel)] border border-[var(--ide-border)]">
                   <div className="text-[10px] text-[var(--ide-ink-subtle)]">关节追踪 RMSE</div>
-                  <div className="text-lg font-bold font-mono-num text-[var(--ide-ok)] mt-0.5">
+                  <div className="text-lg font-bold tabular-nums text-[var(--ide-ok)] mt-0.5">
                     {calib ? `${calib.before_rmse_deg}° → ${calib.after_rmse_deg}°` : `${activeReplay.overall_rmse_deg}°`}
                   </div>
-                  <div className="text-[10px] font-mono-num text-[var(--ide-ink-muted)]">
+                  <div className="text-[10px] tabular-nums text-[var(--ide-ink-muted)]">
                     {calib ? `误差下降 ${calib.rmse_reduction_pct}%` : '校准前基准'}
                   </div>
                 </div>
                 <div className="p-3 rounded-md bg-[var(--ide-panel)] border border-[var(--ide-border)]">
                   <div className="text-[10px] text-[var(--ide-ink-subtle)]">辨识控制延迟</div>
-                  <div className="text-lg font-bold font-mono-num mt-0.5">
+                  <div className="text-lg font-bold tabular-nums mt-0.5">
                     {calib ? `${calib.best_delay_ms} ms` : `${activeReplay.estimated_lag_ms} ms`}
                   </div>
-                  <div className="text-[10px] font-mono-num text-[var(--ide-ink-muted)]">
+                  <div className="text-[10px] tabular-nums text-[var(--ide-ink-muted)]">
                     {calib ? `${calib.best_delay_steps} 控制步` : `估计滞后 ${activeReplay.estimated_lag_steps} 步`}
                   </div>
                 </div>
                 <div className="p-3 rounded-md bg-[var(--ide-panel)] border border-[var(--ide-border)]">
                   <div className="text-[10px] text-[var(--ide-ink-subtle)]">最大单轴偏差</div>
-                  <div className="text-lg font-bold font-mono-num mt-0.5">{activeReplay.max_err_deg}°</div>
-                  <div className="text-[10px] font-mono-num text-[var(--ide-ink-muted)]">
+                  <div className="text-lg font-bold tabular-nums mt-0.5">{activeReplay.max_err_deg}°</div>
+                  <div className="text-[10px] tabular-nums text-[var(--ide-ink-muted)]">
                     {calib ? `耗时 ${calib.elapsed_s}s (${calib.nfev} 次评估)` : '待优化'}
                   </div>
                 </div>

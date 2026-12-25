@@ -95,7 +95,7 @@ export const RunDiffTab: React.FC<RunDiffTabProps> = ({
             disabled={effectiveIds.length < 2}
             onClick={() =>
               onAskAgent(
-                `请基于 ${effectiveIds.join(' vs ')} 的实验指标与奖励权重 Diff，分析性能变化原因，并规划下一轮收敛更快、可通过 Sim2Real 门禁的训练配置。`,
+                `请基于 ${effectiveIds.join(' vs ')} 的实验指标与奖励权重 Diff，分析性能变化原因，并规划下一轮收敛更快、可通过 Sim2Real 部署检查的训练配置。`,
                 { compare_run_ids: effectiveIds, compare_result: diffData ?? undefined },
               )
             }
@@ -151,7 +151,7 @@ export const RunDiffTab: React.FC<RunDiffTabProps> = ({
                     <th className="px-3 py-2 font-semibold text-right">倾角</th>
                     <th className="px-3 py-2 font-semibold text-right">最大抗推</th>
                     <th className="px-3 py-2 font-semibold text-right">5 项压测</th>
-                    <th className="px-3 py-2 font-semibold text-right">门禁</th>
+                    <th className="px-3 py-2 font-semibold text-right">检查</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--ide-border)] font-mono-num">

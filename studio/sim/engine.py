@@ -62,249 +62,37 @@ from studio.core.studio_look import (
 )
 from studio.core.video_export import VideoExporter, reveal_in_finder
 from .joint_semantics import GROUP_LABEL, GROUP_ORDER, group_for, label_zh, parse_joint
-from .playground import PlaygroundArenaSession
-
-DEFAULT_MODEL_ID = "robotera_l7"
-CONTROL_MODES = ("standing_hold", "pd_servo", "free_physics", "paused")
-CONTROL_MODE_LABELS = {
-    "standing_hold": "站立保持",
-    "pd_servo": "真物理闭环 (WBC)",
-    "free_physics": "自由无控",
-    "paused": "暂停",
-}
-GRAVITY_PRESETS = {"earth": -9.81, "moon": -1.62, "mars": -3.72, "zero_g": 0.0}
-ENV_GRAVITY_PRESETS = {"earth": -9.81, "moon": -1.62, "mars": -3.72, "jupiter": -24.79, "zero_g": 0.0}
-GRAVITY_LABELS = {
-    "earth": "地球重力", "moon": "月球重力", "mars": "火星重力",
-    "jupiter": "木星重力", "zero_g": "失重", "custom": "自定义重力",
-}
-SURFACE_PRESETS: dict[str, dict[str, Any]] = {
-    "asphalt": {"id": "asphalt", "label": "标准柏油", "mu": 0.90},
-    "rubber": {"id": "rubber", "label": "高摩擦橡胶", "mu": 1.40},
-    "wet_tile": {"id": "wet_tile", "label": "湿滑瓷砖", "mu": 0.30},
-    "ice": {"id": "ice", "label": "极滑冰面", "mu": 0.05},
-}
-_BALL_COLORS: tuple[tuple[float, float, float, float], ...] = (
-    (0.93, 0.27, 0.24, 1.0),  # coral red
-    (0.96, 0.52, 0.14, 1.0),  # vivid orange
-    (0.94, 0.72, 0.12, 1.0),  # amber gold
-    (0.18, 0.45, 0.94, 1.0),  # cobalt blue
+from .model_loader import (
+    BALL_COLORS as _BALL_COLORS,
+    BALL_PARK_Z as _BALL_PARK_Z,
+    BALL_POOL_SIZE as _BALL_POOL_SIZE,
+    RAMP_PARK_Z as _RAMP_PARK_Z,
+    load_augmented_model as _load_augmented_model,
 )
-_BALL_POOL_SIZE = 4
-_BALL_PARK_Z = -8.0
-_RAMP_PARK_Z = -5.0
-SPEED_RANGE = (0.25, 2.0)
-KP_RANGE = (10.0, 400.0)
-KD_RANGE = (0.5, 40.0)
-
-ROBOT_TYPE_BY_MODEL: dict[str, str] = {
-    # 人形 / 双足
-    "robotera_l7": "humanoid", "robotera_star1": "humanoid", "robotera_xbot_l": "humanoid",
-    "unitree_g1": "humanoid", "unitree_h1": "humanoid", "booster_t1": "humanoid",
-    "fourier_n1": "humanoid", "fourier_gr2": "humanoid",
-    "agibot_x2": "humanoid", "agility_cassie": "humanoid",
-    BUILTIN_SANDBOX_MODEL_ID: "humanoid",
-    # 灵巧手
-    "robotera_xhand_right": "hand", "robotera_xhand_left": "hand",
-    "shadow_hand": "hand", "allegro_hand": "hand", "leap_hand": "hand",
-    # 四足
-    "unitree_go2": "quadruped", "spot": "quadruped", "anymal_c": "quadruped",
-    # 机械臂 / 飞行器
-    "franka_panda": "arm_drone", "aloha": "arm_drone", "crazyflie_2": "arm_drone",
-}
-#: default orbit distance per robot size class (humanoids are ~1.8 m tall,
-#: a dexterous hand is ~0.2 m, a quadruped ~0.6 m)
-DEFAULT_DISTANCE_BY_TYPE = {"humanoid": 2.9, "hand": 2.55, "quadruped": 2.7, "arm_drone": 2.4}
-DEFAULT_AZIMUTH_BY_TYPE = {"humanoid": 210.0, "hand": 152.0, "quadruped": 205.0, "arm_drone": 200.0}
-DEFAULT_ELEVATION_BY_TYPE = {"humanoid": -8.0, "hand": -18.0, "quadruped": -14.0, "arm_drone": -12.0}
-
-ROBOT_TYPE_LABELS = {
-    "humanoid": "人形 / 双足机器人",
-    "hand": "灵巧手",
-    "quadruped": "四足机器人",
-    "arm_drone": "机械臂与飞行器",
-}
-
-#: ``(action_id, 中文名, 时长 s, 是否循环)``; duration 0 == static pose.
-PRESET_SPECS: dict[str, tuple[tuple[str, str, float, bool], ...]] = {
-    "humanoid": (
-        ("stand", "立正站稳", 0.0, False),
-        ("wave", "挥手打招呼", 2.0, True),
-        ("hands_up", "双手举高", 1.6, False),
-        ("march", "原地踏步", 2.0, True),
-        ("squat", "深蹲", 2.4, True),
-        ("twist", "扭腰热身", 2.0, True),
-        ("reset", "复位", 0.6, False),
-    ),
-    "hand": (
-        ("open_hand", "张开五指", 0.8, False),
-        ("fist", "握拳", 0.8, False),
-        ("peace", "比耶", 0.8, False),
-        ("ok_sign", "OK 手势", 0.8, False),
-        ("pinch", "精密捏取", 0.8, False),
-        ("power_grasp", "圆柱抓握", 0.8, False),
-        ("wave_fingers", "波浪弹指", 1.8, True),
-        ("reset", "复位", 0.6, False),
-    ),
-    "quadruped": (
-        ("stand", "标准站立", 0.0, False),
-        ("crouch", "趴下", 1.2, False),
-        ("sway", "左右摇摆", 2.0, True),
-        ("trot", "小跑踏步", 2.0, True),
-        ("reset", "复位", 0.6, False),
-    ),
-    "arm_drone": (
-        ("reset", "归位", 0.6, False),
-        ("arm_wave", "挥臂演示", 2.0, True),
-        ("hover", "悬停演示", 2.0, True),
-    ),
-}
-
-
-def robot_type_of(model_id: str) -> str:
-    return ROBOT_TYPE_BY_MODEL.get(model_id, "humanoid")
-
-
-@dataclass
-class ActiveAction:
-    """What is currently playing inside the studio."""
-
-    kind: str                     # preset | motion | keyframes
-    action_id: str
-    label: str
-    duration: float = 0.0
-    loop: bool = True
-    t: float = 0.0
-    speed: float = 1.0
-    #: normalised keyframe list (only for ``kind == "keyframes"``)
-    keyframes: list[dict[str, Any]] = field(default_factory=list)
-    #: stable id used as the ground-profile cache key
-    signature: str = ""
-
-    @property
-    def progress(self) -> float:
-        if self.duration <= 1e-6:
-            return 1.0 if not self.loop else 0.0
-        return float(min(max(self.t / self.duration, 0.0), 1.0))
-
-    def as_dict(self) -> dict[str, Any]:
-        out = {
-            "kind": self.kind, "action_id": self.action_id, "label": self.label,
-            "duration": round(self.duration, 3), "loop": self.loop,
-            "t": round(self.t, 3), "progress": round(self.progress, 3),
-            "speed": self.speed,
-        }
-        if self.kind == "keyframes":
-            out["keyframe_count"] = len(self.keyframes)
-            out["hud"] = f"动作 · {self.label}"
-        return out
-
-
-def _clamp(value: float, lo: float, hi: float) -> float:
-    v = float(value)
-    if math.isnan(v):
-        return float(lo) if 0.0 < lo else float(hi) if 0.0 > hi else 0.0
-    return float(lo) if v < lo else float(hi) if v > hi else v
-
-
-def _load_augmented_model(xml_path: str | Path, robot_type: str, *, inject_balls: bool = False) -> Any:
-    """Compile model with studio skybox, guaranteed collision floor, ramp, and optional ball pool.
-
-    ``hand`` models stay untouched so dexterous hand rest self-contact tests
-    (``ncon == 0``, ``nu == 20``) remain strictly clean.
-    """
-    import mujoco
-
-    path_str = str(xml_path)
-    if robot_type == "hand":
-        return load_model_with_studio_skybox(path_str)
-
-    try:
-        spec = mujoco.MjSpec.from_file(path_str)
-        # 1) Studio daylight skybox if missing
-        has_sky = any(
-            int(getattr(t, "type", -1)) == int(mujoco.mjtTexture.mjTEXTURE_SKYBOX)
-            for t in spec.textures
-        )
-        if not has_sky:
-            tex = spec.add_texture()
-            tex.type = mujoco.mjtTexture.mjTEXTURE_SKYBOX
-            tex.builtin = mujoco.mjtBuiltin.mjBUILTIN_GRADIENT
-            tex.rgb1 = [0.95, 0.96, 0.98]
-            tex.rgb2 = [0.90, 0.92, 0.95]
-            tex.width = 128
-            tex.height = 768
-
-        # 2) Guaranteed physical collision floor (e.g. star1, fourier_gr2)
-        has_plane = any(
-            int(getattr(g, "type", -1)) == int(mujoco.mjtGeom.mjGEOM_PLANE)
-            for g in spec.geoms
-        )
-        if not has_plane:
-            fg = spec.worldbody.add_geom()
-            fg.name = "studio_floor"
-            fg.type = mujoco.mjtGeom.mjGEOM_PLANE
-            fg.size = [0.0, 0.0, 0.05]
-            fg.rgba = [0.945, 0.950, 0.962, 1.0]
-            fg.friction = [0.90, 0.005, 0.0001]
-            fg.priority = 1
-
-        # 3) Hideable static ramp body (0 joints -> never changes model.njnt)
-        rb = spec.worldbody.add_body()
-        rb.name = "obstacle_ramp_0"
-        rb.pos = [0.0, 0.0, _RAMP_PARK_Z]
-        rg = rb.add_geom()
-        rg.name = "obstacle_ramp_0_geom"
-        rg.type = mujoco.mjtGeom.mjGEOM_BOX
-        rg.size = [1.8, 1.8, 0.04]
-        rg.rgba = [0.78, 0.82, 0.88, 1.0]
-        rg.contype = 1
-        rg.conaffinity = 1
-        rg.priority = 1
-
-        # 4) Parked pool of 4 freejoint softballs when enabled
-        if inject_balls:
-            ball_r = 0.12
-            ball_m = 3.0
-            ball_i = 0.4 * ball_m * (ball_r ** 2)
-            park_qpos_ext: list[float] = []
-            for idx in range(_BALL_POOL_SIZE):
-                px = -1.5 + idx * 1.0
-                bb = spec.worldbody.add_body()
-                bb.name = f"ball_proj_{idx}"
-                bb.pos = [px, 0.0, _BALL_PARK_Z]
-                bb.mass = ball_m
-                bb.inertia = [ball_i, ball_i, ball_i]
-                bj = bb.add_freejoint()
-                bj.name = f"ball_proj_{idx}_free"
-                bg = bb.add_geom()
-                bg.name = f"ball_proj_{idx}_geom"
-                bg.type = mujoco.mjtGeom.mjGEOM_SPHERE
-                bg.size = [ball_r, 0.0, 0.0]
-                bg.mass = ball_m
-                bg.contype = 1
-                bg.conaffinity = 1
-                bg.friction = [0.60, 0.01, 0.001]
-                bg.rgba = list(_BALL_COLORS[idx % len(_BALL_COLORS)])
-                park_qpos_ext.extend([px, 0.0, _BALL_PARK_Z, 1.0, 0.0, 0.0, 0.0])
-
-            for key in spec.keys:
-                if len(key.qpos) > 0:
-                    key.qpos = list(key.qpos) + park_qpos_ext
-                if len(key.qvel) > 0:
-                    key.qvel = list(key.qvel) + [0.0] * (_BALL_POOL_SIZE * 6)
-
-        model = spec.compile()
-    except Exception as exc:
-        LOG.warning("场景增强编译回退 (%s): %s", xml_path, exc)
-        model = load_model_with_studio_skybox(path_str)
-
-    # Guarantee floor geoms take friction precedence (MuJoCo defaults to max() on equal priority)
-    plane_t = int(mujoco.mjtGeom.mjGEOM_PLANE)
-    for g in range(int(model.ngeom)):
-        if int(model.geom_type[g]) == plane_t:
-            model.geom_priority[g] = 1
-    return model
+from .playground import PlaygroundArenaSession
+from .recorder import export_episode as _export_episode, export_mp4 as _export_mp4
+from .sim_constants import (
+    CONTROL_MODES,
+    CONTROL_MODE_LABELS,
+    DEFAULT_AZIMUTH_BY_TYPE,
+    DEFAULT_DISTANCE_BY_TYPE,
+    DEFAULT_ELEVATION_BY_TYPE,
+    DEFAULT_MODEL_ID,
+    ENV_GRAVITY_PRESETS,
+    GRAVITY_LABELS,
+    GRAVITY_PRESETS,
+    KD_RANGE,
+    KP_RANGE,
+    PRESET_SPECS,
+    ROBOT_TYPE_BY_MODEL,
+    ROBOT_TYPE_LABELS,
+    SPEED_RANGE,
+    SURFACE_PRESETS,
+    ActiveAction,
+    clamp as _clamp,
+    robot_type_of,
+)
+from .telemetry import compute_metrics, compute_telemetry
 
 
 class SimStudio:
@@ -2796,92 +2584,9 @@ class SimStudio:
         exports_dir: Path | None = None,
     ) -> dict[str, Any]:
         """Record a short research trajectory episode to ``.npz`` (LeRobot-ready) or ``.csv``."""
-        import csv
-        import json
-
-        from studio.core.config import EXPORTS_DIR, ensure_dir
-
-        fmt_clean = str(fmt or "npz").strip().lower()
-        if fmt_clean not in ("npz", "csv"):
-            raise ValueError(f"不支持的导出格式: {fmt}（可选 npz / csv）")
-        out_root = ensure_dir(Path(exports_dir) if exports_dir else EXPORTS_DIR)
-        dur = finite_float(duration_sec, "duration_sec", lo=0.2, hi=15.0)
-        rate = finite_float(fps, "fps", lo=5.0, hi=100.0)
-        n_frames = max(2, int(round(dur * rate)))
-        step_dt = 1.0 / rate
-
-        qpos_list: list[np.ndarray] = []
-        qvel_list: list[np.ndarray] = []
-        ctrl_list: list[np.ndarray] = []
-        xpos_list: list[np.ndarray] = []
-        ts_list: list[float] = []
-
-        with self.lock:
-            joint_names = list(self._qposadr.keys())
-            qpos_indices = [self._qposadr[n] for n in joint_names]
-            model_id = self.model_id
-            mode = self.control_mode
-            for i in range(n_frames):
-                if i > 0:
-                    self.advance(step_dt)
-                qpos_list.append(np.asarray(self.data.qpos, dtype=np.float64).copy())
-                qvel_list.append(np.asarray(self.data.qvel, dtype=np.float64).copy())
-                ctrl_list.append(np.asarray(self.data.ctrl, dtype=np.float64).copy() if self.model.nu else np.zeros(0))
-                xpos_list.append(np.asarray(self.data.xpos, dtype=np.float64).copy())
-                ts_list.append(round(i * step_dt, 6))
-
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        fname = f"episode_{model_id}_{stamp}.{fmt_clean}"
-        out_path = out_root / fname
-        qpos_arr = np.stack(qpos_list, axis=0)
-        qvel_arr = np.stack(qvel_list, axis=0)
-        ctrl_arr = np.stack(ctrl_list, axis=0)
-        xpos_arr = np.stack(xpos_list, axis=0)
-        ts_arr = np.asarray(ts_list, dtype=np.float64)
-
-        if fmt_clean == "npz":
-            meta_json = json.dumps(
-                {
-                    "schema": "mujolab-episode-v2",
-                    "model_id": model_id,
-                    "control_mode": mode,
-                    "fps": rate,
-                    "frames": n_frames,
-                    "joint_names": joint_names,
-                },
-                ensure_ascii=False,
-            )
-            np.savez_compressed(
-                out_path,
-                qpos=qpos_arr,
-                qvel=qvel_arr,
-                ctrl=ctrl_arr,
-                xpos=xpos_arr,
-                timestamps=ts_arr,
-                fps=np.array([rate], dtype=np.float64),
-                joint_names=np.array(joint_names, dtype=object),
-                metadata_json=np.array([meta_json], dtype=object),
-            )
-        else:
-            with out_path.open("w", newline="", encoding="utf-8") as fh:
-                writer = csv.writer(fh)
-                writer.writerow(["t", "base_z", *joint_names])
-                for i in range(n_frames):
-                    bz = float(qpos_arr[i, 2]) if qpos_arr.shape[1] >= 3 else 0.0
-                    writer.writerow([f"{ts_arr[i]:.4f}", f"{bz:.5f}", *[f"{qpos_arr[i, idx]:.5f}" for idx in qpos_indices]])
-
-        return {
-            "ok": True,
-            "format": fmt_clean,
-            "filename": fname,
-            "path": str(out_path),
-            "download_url": f"/api/exports/{fname}",
-            "frames": n_frames,
-            "fps": rate,
-            "nq": int(qpos_arr.shape[1]),
-            "nu": int(ctrl_arr.shape[1]) if ctrl_arr.ndim == 2 else 0,
-            "size_bytes": int(out_path.stat().st_size),
-        }
+        return _export_episode(
+            self, fmt=fmt, duration_sec=duration_sec, fps=fps, exports_dir=exports_dir
+        )
 
     def camera_dict(self) -> dict[str, Any]:
         cam = self.camera
@@ -2931,149 +2636,13 @@ class SimStudio:
 
     def telemetry(self) -> dict[str, Any]:
         """Real-time physics telemetry: per-foot GRF, CoP, CoM margin, slip, friction cone, tilt, collisions."""
-        import mujoco
-
-        with self.lock:
-            m, d = self.model, self.data
-            if m is None or d is None:
-                return {}
-            root_bid = self._wbc_root_bid if 0 < self._wbc_root_bid < m.nbody else (1 if m.nbody > 1 else 0)
-            com = np.asarray(d.subtree_com[root_bid], dtype=float)
-            upright = float(self._upright_z())
-            tilt_deg = math.degrees(math.acos(_clamp(upright, -1.0, 1.0)))
-
-            left_grf = 0.0
-            right_grf = 0.0
-            total_grf = 0.0
-            cop_num = np.zeros(2, dtype=float)
-            cop_den = 0.0
-            self_col = 0
-            max_fric_util = 0.0
-            foot_contact_bids: set[int] = set()
-
-            plane_t = int(mujoco.mjtGeom.mjGEOM_PLANE)
-            cf = np.zeros(6, dtype=np.float64)
-            mu_eff = max(float(self.friction_mu), 0.02)
-
-            for i in range(int(d.ncon)):
-                con = d.contact[i]
-                g1, g2 = int(con.geom1), int(con.geom2)
-                b1, b2 = int(m.geom_bodyid[g1]), int(m.geom_bodyid[g2])
-                if b1 in self._robot_body_ids and b2 in self._robot_body_ids:
-                    self_col += 1
-                    continue
-                is_floor_1 = b1 == 0 or int(m.geom_type[g1]) == plane_t or b1 == self._ramp_body_id
-                is_floor_2 = b2 == 0 or int(m.geom_type[g2]) == plane_t or b2 == self._ramp_body_id
-                if not (is_floor_1 or is_floor_2):
-                    continue
-                other_b = b2 if is_floor_1 else b1
-                if other_b not in self._robot_body_ids:
-                    continue
-                mujoco.mj_contactForce(m, d, i, cf)
-                fn = float(max(0.0, cf[0]))
-                ft = float(math.hypot(float(cf[1]), float(cf[2])))
-                total_grf += fn
-                if fn > 1e-2:
-                    cop_num += np.asarray(con.pos[:2], dtype=float) * fn
-                    cop_den += fn
-                    max_fric_util = max(max_fric_util, ft / max(mu_eff * fn, 1e-3))
-                    foot_contact_bids.add(other_b)
-                bname = (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, other_b) or "").lower()
-                if any(tok in bname for tok in ("left", "l_foot", "lfoot", "fl_", "rl_")):
-                    left_grf += fn
-                elif any(tok in bname for tok in ("right", "r_foot", "rfoot", "fr_", "rr_")):
-                    right_grf += fn
-
-            cop_xyz: list[float] | None = (
-                [round(float(cop_num[0] / cop_den), 4), round(float(cop_num[1] / cop_den), 4), 0.0]
-                if cop_den > 1e-2
-                else None
-            )
-
-            # Foot slip speed (m/s) among bodies currently touching the floor
-            foot_slip = 0.0
-            vel6 = np.zeros(6, dtype=np.float64)
-            for fbid in foot_contact_bids:
-                mujoco.mj_objectVelocity(m, d, mujoco.mjtObj.mjOBJ_BODY, fbid, vel6, 0)
-                slip_xy = float(math.hypot(float(vel6[3]), float(vel6[4])))
-                if slip_xy > foot_slip:
-                    foot_slip = slip_xy
-
-            # CoM stability margin (cm) relative to bipedal foot support segment + foot half-length
-            com_xy = com[:2]
-            if self._wbc_lfoot_bid >= 0 and self._wbc_rfoot_bid >= 0:
-                p_l = np.asarray(d.xpos[self._wbc_lfoot_bid][:2], dtype=float)
-                p_r = np.asarray(d.xpos[self._wbc_rfoot_bid][:2], dtype=float)
-                seg = p_r - p_l
-                seg_len2 = float(np.dot(seg, seg))
-                if seg_len2 > 1e-6:
-                    proj = _clamp(float(np.dot(com_xy - p_l, seg) / seg_len2), 0.0, 1.0)
-                    closest = p_l + proj * seg
-                else:
-                    closest = 0.5 * (p_l + p_r)
-                dist_m = float(np.linalg.norm(com_xy - closest))
-                com_margin_cm = (0.11 - dist_m) * 100.0
-            elif cop_xyz is not None:
-                dist_m = float(np.linalg.norm(com_xy - np.asarray(cop_xyz[:2], dtype=float)))
-                com_margin_cm = (0.12 - dist_m) * 100.0
-            else:
-                com_margin_cm = 0.0
-
-            peak_torque = (
-                safe_float(np.max(np.abs(d.actuator_force)), 0.0, 2)
-                if (m.nu > 0 and d.actuator_force.size > 0)
-                else 0.0
-            )
-            return {
-                "left_grf_n": safe_float(left_grf, 0.0, 2),
-                "right_grf_n": safe_float(right_grf, 0.0, 2),
-                "total_grf_n": safe_float(total_grf, 0.0, 2),
-                "cop_xyz": [safe_float(v, 0.0, 4) for v in cop_xyz] if cop_xyz is not None else None,
-                "com_xyz": [safe_float(v, 0.0, 4) for v in com],
-                "com_margin_cm": safe_float(com_margin_cm, 0.0, 2),
-                "foot_slip_mps": safe_float(foot_slip, 0.0, 4),
-                "friction_utilization": safe_float(_clamp(max_fric_util, 0.0, 2.0), 0.0, 3),
-                "tilt_deg": safe_float(tilt_deg, 0.0, 2),
-                "self_collision_count": int(self_col),
-                "peak_torque_nm": peak_torque,
-                "base_z": safe_float(self.current_base_z(), 0.0, 4),
-                "fell": bool(self.fell),
-                "upright_z": safe_float(upright, 1.0, 4),
-                "contacts_count": int(d.ncon),
-                "environment": self.get_environment(),
-                "arena_stats": self.arena_session.get_scorecard(),
-            }
+        return compute_telemetry(self)
 
     # ------------------------------------------------------------------
     # reporting / rendering
     # ------------------------------------------------------------------
     def metrics(self) -> dict[str, Any]:
-        finite = bool(self.model is not None and np.all(np.isfinite(self.data.qpos))
-                      and np.all(np.isfinite(self.data.qvel)))
-        com_bid = 1 if (self.model is not None and self.model.nbody > 1) else 0
-        com_xyz = (
-            [safe_float(v, 0.0, 3) for v in self.data.subtree_com[com_bid]]
-            if self.data is not None and self.model is not None
-            else [0.0, 0.0, 0.0]
-        )
-        peak_torque = (
-            safe_float(np.max(np.abs(self.data.actuator_force)), 0.0, 2)
-            if (self.model is not None and self.model.nu > 0 and self.data is not None)
-            else 0.0
-        )
-        return {
-            "base_z": safe_float(self.current_base_z(), 0.0, 4),
-            "fell": bool(self.fell),
-            "finite": finite,
-            "steps": int(self.steps),
-            "contacts_count": int(self.data.ncon) if self.data is not None else 0,
-            "com_xyz": com_xyz,
-            "peak_torque_nm": peak_torque,
-            "active_action": self.action.as_dict() if self.action else None,
-            "control_mode": self.control_mode,
-            "model_id": self.model_id,
-            "error": self.last_error,
-        }
+        return compute_metrics(self)
 
     def joint_values(self) -> dict[str, float]:
         with self.lock:
@@ -3249,94 +2818,20 @@ class SimStudio:
         reveal_finder: bool = False,
     ) -> dict[str, Any]:
         """Export a studio-lit MP4 clip (supports ``9:16`` 1080x1920 and ``16:9`` 1920x1080)."""
-        w, h = resolve_aspect_size(aspect_ratio)
-        fps_val = finite_float(fps, "fps", lo=5.0, hi=60.0)
-        dur = finite_float(duration_sec, "duration_sec", lo=0.5, hi=30.0)
-        n_frames = max(2, int(round(dur * fps_val)))
-        dt = 1.0 / fps_val
-
-        with self._export_lock:
-            prev_mode = self.control_mode
-            exp_renderer: OffscreenRenderer | None = None
-            exporter: VideoExporter | None = None
-            pool: ThreadPoolExecutor | None = None
-            try:
-                with self.lock:
-                    self.recording = True
-                    exp_look = self.look.copy().update(
-                        visual_preset=visual_preset,
-                        color_scheme=color_scheme,
-                        material_override=material_override,
-                        camera_mode=camera_mode,
-                    )
-                    if motion_id:
-                        self.play_motion(str(motion_id), loop=True)
-                    elif action_id:
-                        self.play_action(str(action_id), loop=True)
-                    prev_mode = self.control_mode
-                    if prev_mode == "paused":
-                        self.control_mode = "standing_hold"
-                    model_ref = self.model
-                    self._tracking_lookat = None
-
-                pool = self._ensure_gl_pool()
-                exp_renderer = pool.submit(
-                    OffscreenRenderer, model_ref, height=h, width=w, look=exp_look
-                ).result(timeout=15.0)
-                exporter = VideoExporter(
-                    prefix=f"sim_{self.model_id}",
-                    fps=fps_val,
-                    exports_dir=exports_dir or EXPORTS_DIR,
-                )
-
-                def _render_step(frame_idx: int) -> np.ndarray | None:
-                    with self.lock:
-                        if self.model is not model_ref:
-                            return None
-                        self.advance(dt)
-                        return self.render_rgb(
-                            renderer=exp_renderer,
-                            aspect_ratio=aspect_ratio,
-                            elapsed_sec=frame_idx * dt,
-                            look_override=exp_look,
-                        )
-
-                for idx in range(n_frames):
-                    rgb = pool.submit(_render_step, idx).result(timeout=10.0)
-                    if rgb is None:
-                        break
-                    exporter.write_frame(rgb)
-                res = exporter.close()
-                exporter = None
-                if reveal_finder:
-                    reveal_in_finder(res.path)
-                out = res.as_dict()
-                out.update({
-                    "aspect_ratio": aspect_ratio,
-                    **exp_look.as_dict(),
-                    "model_id": self.model_id,
-                })
-                return out
-            finally:
-                if exporter is not None:
-                    try:
-                        exporter.close()
-                    except Exception:
-                        pass
-                if exp_renderer is not None and pool is not None:
-                    try:
-                        pool.submit(exp_renderer.close).result(timeout=5.0)
-                    except Exception:  # pragma: no cover
-                        pass
-                with self.lock:
-                    self.recording = False
-                    if prev_mode == "paused":
-                        self.control_mode = "paused"
-                    if self.model is not None:
-                        apply_model_look(self.model, self.look, renderer=None)
-                        if self._renderer is not None:
-                            self._renderer._applied_look_key = None
-                    self._look_epoch += 1
+        return _export_mp4(
+            self,
+            aspect_ratio=aspect_ratio,
+            duration_sec=duration_sec,
+            fps=fps,
+            camera_mode=camera_mode,
+            visual_preset=visual_preset,
+            color_scheme=color_scheme,
+            material_override=material_override,
+            motion_id=motion_id,
+            action_id=action_id,
+            exports_dir=exports_dir,
+            reveal_finder=reveal_finder,
+        )
 
     def render_jpeg_b64(self, renderer: OffscreenRenderer | None = None, quality: int = 75) -> str:
         from studio.core.render import encode_jpeg_b64

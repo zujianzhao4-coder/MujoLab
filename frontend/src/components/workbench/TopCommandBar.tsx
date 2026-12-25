@@ -190,7 +190,7 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
           <button
             type="button"
             onClick={onOpenProblems}
-            title={`发现 ${errorCount} 项门禁或仿真异常，点击查看`}
+            title={`发现 ${errorCount} 项检查或仿真异常，点击查看`}
             className="h-7 px-2 rounded-md bg-[var(--ide-danger-soft)] text-[var(--ide-danger)] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
           >
             <AlertCircle className="w-3.5 h-3.5" />
@@ -317,7 +317,7 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <FlaskConical className="w-3.5 h-3.5 text-[var(--ide-ink-muted)]" />
-                  <span>问题与门禁日志</span>
+                  <span>问题与检查日志</span>
                 </span>
                 {errorCount > 0 && (
                   <span className="text-[10px] font-mono-num text-[var(--ide-danger)]">{errorCount}</span>

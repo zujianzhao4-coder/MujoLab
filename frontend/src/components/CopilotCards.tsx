@@ -252,7 +252,7 @@ export const Sim2RealScorecardCard: React.FC<{
       <div className="px-3 py-2.5 bg-[#F6F8FB] border-b border-slate-200/70 flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <div
-            className={`w-10 h-10 rounded-xl border font-mono-num text-lg font-extrabold flex items-center justify-center shrink-0 ${gStyle.box}`}
+            className={`w-10 h-10 rounded-xl border tabular-nums text-lg font-extrabold flex items-center justify-center shrink-0 ${gStyle.box}`}
           >
             {grade}
           </div>
@@ -271,12 +271,12 @@ export const Sim2RealScorecardCard: React.FC<{
           </div>
         </div>
         <div className="text-right shrink-0">
-          <div className="text-sm font-extrabold font-mono-num text-slate-900">
+          <div className="text-sm font-extrabold tabular-nums text-slate-900">
             {score}
             <span className="text-[10px] font-medium text-slate-400">/100</span>
           </div>
           {checks.length > 0 && (
-            <div className="text-[10px] text-slate-500 font-mono-num">
+            <div className="text-[10px] text-slate-500 tabular-nums">
               通过 {passCount}/{checks.length}
             </div>
           )}
@@ -1447,10 +1447,10 @@ export const AuditCard: React.FC<{
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {score !== null && (
-            <span className="text-[11px] font-mono-num font-bold text-slate-800">{score}/100</span>
+            <span className="text-[11px] tabular-nums font-bold text-slate-800">{score}/100</span>
           )}
           {grade && gStyle && (
-            <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-mono-num font-bold ${gStyle.box}`}>
+            <span className={`px-1.5 py-0.5 rounded-md border text-[10px] tabular-nums font-bold ${gStyle.box}`}>
               {grade}
             </span>
           )}

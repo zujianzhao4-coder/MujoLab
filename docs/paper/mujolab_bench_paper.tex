@@ -40,7 +40,7 @@
 \title{MujoLab-Bench: Cross-Embodiment MJX-to-Full-STL Sim2Sim Verification, Torsional Contact Causal Ablation, and Real2Sim System Identification}
 
 \author{MujoLab Research Team%
-\thanks{Open-source robotics simulation and verification workbench (code, policy weights, serialized benchmark JSONs, and figure generators): \url{https://github.com/zujianzhao4-coder/robotera-mujoco-studio}.}}
+\thanks{Open-source robotics simulation and verification workbench (code, policy weights, serialized benchmark JSONs, and figure generators): \url{https://github.com/zujianzhao4-coder/MujoLab}.}}
 
 \begin{document}
 
@@ -393,7 +393,7 @@ Three concrete methodological boundaries govern the reported results and define 
   \item \textbf{Physical hardware telemetry closure:} All eight policies and all $612$ ablation rollouts are validated in Full-STL CPU MuJoCo~4.0.1 with tested SDK deployment bundles (\texttt{generic\_onnx}, \texttt{robotera\_sdk}, \texttt{unitree\_sdk2}, \texttt{ros2\_control}), passing end-to-end \texttt{sim2real\_runner.py {-}{-}self-test} verification with exact per-joint \texttt{action\_scale} preservation. Plugging logged Robotera~L7, Unitree~G1, and Unitree~Go2 telemetry directly into \texttt{RealRobotLog} (pairing closed-loop PD excitation for lag/$k_p$/armature with low-gain ramps for passive Coulomb friction) will extend Sim2Sim verification into physical hardware closure.
 \end{enumerate}
 
-In summary, \mujolab{} provides a reproducible foundation for separating genuine physics improvements from training-loop confounders: highest-precision JAX matmuls eliminate silent ONNX drift ($\le 2.03\times10^{-6}$); four-corner sole kinematics—not \condim{}=4 alone—cuts stance skating by $64.3\%$; domain randomization raises extreme low-friction survival by $+27.8\unit{pp}$; strict 7-gate auditing blocks unsafe agile checkpoints while clearing $65.95\unit{cm}$ single-leg kicks and accurately preserving per-joint vector scales on G1; and 3-regime 15-trial trust-region SysID proves empirically how closed-loop PD excitation rescues humanoid lag ($14/15$), $k_p$ ($7.1\%$), and armature ($15.9\%$) identifiability. All scripts, benchmark JSONs, policy weights, and figure generators (indexed in Table~\ref{tab:repro}) are maintained at \url{https://github.com/zujianzhao4-coder/robotera-mujoco-studio}.
+In summary, \mujolab{} provides a reproducible foundation for separating genuine physics improvements from training-loop confounders: highest-precision JAX matmuls eliminate silent ONNX drift ($\le 2.03\times10^{-6}$); four-corner sole kinematics—not \condim{}=4 alone—cuts stance skating by $64.3\%$; domain randomization raises extreme low-friction survival by $+27.8\unit{pp}$; strict 7-gate auditing blocks unsafe agile checkpoints while clearing $65.95\unit{cm}$ single-leg kicks and accurately preserving per-joint vector scales on G1; and 3-regime 15-trial trust-region SysID proves empirically how closed-loop PD excitation rescues humanoid lag ($14/15$), $k_p$ ($7.1\%$), and armature ($15.9\%$) identifiability. All scripts, benchmark JSONs, policy weights, and figure generators (indexed in Table~\ref{tab:repro}) are maintained at \url{https://github.com/zujianzhao4-coder/MujoLab}.
 
 \balance
 \bibliographystyle{IEEEtran}

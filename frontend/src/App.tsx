@@ -1095,11 +1095,11 @@ export const App: React.FC = () => {
           title: `${activeRlRunId || 'Run'} · ${gate.name}`,
           detail: gate.detail,
           metric: gate.measured_display || gate.status,
-          fixLabel: '查看门禁',
+          fixLabel: '查看检查项',
           onFix: () => handleOpenSim2Real(activeRlRunId || ''),
           onAskAgent: () =>
             handleOpenGlobalAgent(
-              `策略 ${activeRlRunId} 的 Sim2Real 门禁「${gate.name}」(${gate.id}) 为 ${gate.status}：${gate.detail}。请给出修复方案。`,
+              `策略 ${activeRlRunId} 的 Sim2Real 检查项「${gate.name}」(${gate.id}) 为 ${gate.status}：${gate.detail}。请给出修复方案。`,
               { run_id: activeRlRunId, failed_gate: gate },
             ),
         });
@@ -1150,7 +1150,7 @@ export const App: React.FC = () => {
   const paletteCommands = useMemo<PaletteCommand[]>(() => {
     const cmds: PaletteCommand[] = [
       { id: 'tab:stage', group: 'View', label: '打开 3D Stage 主视口', run: () => openCenterTab('stage') },
-      { id: 'tab:sim2real', group: 'Deploy', label: '打开 Sim2Real 7 项部署门禁', detail: activeRlRunId ?? '', run: () => handleOpenSim2Real(activeRlRunId ?? '') },
+      { id: 'tab:sim2real', group: 'Deploy', label: '打开 Sim2Real 7 项部署检查', detail: activeRlRunId ?? '', run: () => handleOpenSim2Real(activeRlRunId ?? '') },
       { id: 'tab:sim2sim', group: 'Verify', label: '打开 50Hz ONNX Sim2Sim 策略测试', run: () => { setActiveActivity('verify'); openCenterTab('sim2sim'); } },
       { id: 'tab:rl', group: 'Train', label: '打开 RL 训练控制台', run: () => { setActiveActivity('train'); openCenterTab('rl_lab'); } },
       { id: 'tab:diff', group: 'Train', label: '打开 RL Run Diff 多版本对比', run: () => handleOpenRunDiff(compareRunIds.length >= 2 ? compareRunIds : rlRuns.slice(0, 3).map((r) => r.run_id)) },
@@ -1161,7 +1161,7 @@ export const App: React.FC = () => {
       { id: 'act:mjcf', group: 'Audit', label: `运行 MJCF 物理资产审计 (${simModelId})`, run: () => void handleRunMjcfAudit() },
       { id: 'act:reset', group: 'Sim', label: '重置机器人站立姿态', run: () => void handleReset() },
       { id: 'act:term', group: 'Panel', label: '打开 / 切换内置终端工作台', run: () => { setBottomTab('terminal'); setBottomPanelOpen((v) => !v); } },
-      { id: 'act:problems', group: 'Panel', label: `打开问题与门禁面板 (${problems.length})`, run: () => { setBottomTab('problems'); setBottomPanelOpen(true); } },
+      { id: 'act:problems', group: 'Panel', label: `打开问题与检查面板 (${problems.length})`, run: () => { setBottomTab('problems'); setBottomPanelOpen(true); } },
       { id: 'act:tel', group: 'Panel', label: '打开实时遥测波形面板', run: () => { setBottomTab('telemetry'); setBottomPanelOpen(true); } },
       { id: 'act:settings', group: 'Config', label: '打开工作台设置 (Settings)', detail: settingsSnapshot?.effective?.keybindings?.open_settings ?? 'Mod+,', run: () => handleOpenSettings('workbench', 'form') },
       { id: 'act:settings_json', group: 'Config', label: '编辑 settings.json 源码', detail: settingsSnapshot?.config_path ?? '', run: () => handleOpenSettings('workbench', 'json') },
@@ -1279,7 +1279,7 @@ export const App: React.FC = () => {
                   onClick={() => openCenterTab('sim2real')}
                   className="px-2 py-0.5 rounded text-[var(--ide-ink-muted)] hover:text-[var(--ide-ink)] cursor-pointer"
                 >
-                  7 项门禁与打包
+                  7 项检查与打包
                 </button>
                 <button
                   type="button"

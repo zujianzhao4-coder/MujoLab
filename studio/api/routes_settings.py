@@ -34,7 +34,7 @@ from .state import AppState
 
 
 def apply_simulation_defaults_to_studio(st: AppState, effective: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Push persisted ``simulation.*`` defaults into the live MuJoCo Studio engine."""
+    """Push persisted ``simulation.*`` defaults into the live MujoLab engine."""
     eff = effective or get_effective_settings()
     sim_cfg = eff.get("simulation") or {}
     studio = st.ensure_studio()

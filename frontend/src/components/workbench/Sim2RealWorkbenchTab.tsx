@@ -101,10 +101,10 @@ export const Sim2RealWorkbenchTab: React.FC<Sim2RealWorkbenchTabProps> = ({
           duration_sec: 5.0,
           export_mp4: false,
         });
-        onToast('Sim2Sim 评估完成，正在刷新门禁…');
+        onToast('Sim2Sim 评估完成，正在刷新检查结果…');
       } else {
         await postJSON('/api/policy/stress_test', { policy_id: activeId });
-        onToast('5 项鲁棒性压测完成，正在刷新门禁…');
+        onToast('5 项鲁棒性压测完成，正在刷新检查结果…');
       }
       await onRefresh(activeId);
     } catch (err) {
@@ -138,7 +138,7 @@ export const Sim2RealWorkbenchTab: React.FC<Sim2RealWorkbenchTabProps> = ({
           {onSwitchSubView && (
             <div className="inline-flex items-center bg-[var(--ide-rail)] border border-[var(--ide-border)] rounded-md p-0.5 text-[11px]">
               <span className="px-2 py-0.5 rounded bg-[var(--ide-surface)] text-[var(--ide-accent)] font-semibold shadow-2xs">
-                7 项门禁与打包
+                7 项检查与打包
               </span>
               <button
                 type="button"
@@ -240,7 +240,7 @@ export const Sim2RealWorkbenchTab: React.FC<Sim2RealWorkbenchTabProps> = ({
         {loading && !report ? (
           <div className="py-12 flex items-center justify-center gap-2 text-xs text-[var(--ide-ink-muted)]">
             <Loader2 className="w-4 h-4 animate-spin text-[var(--ide-accent)]" />
-            正在运行 ONNX 前向探测与 7 项物理安全门禁检查…
+            正在运行 ONNX 前向探测与 7 项物理安全检查…
           </div>
         ) : report ? (
           <>
@@ -272,7 +272,7 @@ export const Sim2RealWorkbenchTab: React.FC<Sim2RealWorkbenchTabProps> = ({
               </div>
 
               <div className="p-3 rounded-md bg-[var(--ide-surface)] border border-[var(--ide-border)]">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--ide-ink-subtle)]">门禁判定</div>
+                <div className="text-[10px] uppercase tracking-wider text-[var(--ide-ink-subtle)]">部署判定</div>
                 <div className="mt-1.5 flex items-center gap-1.5 text-sm font-semibold">
                   {report.ready ? (
                     <>
@@ -310,7 +310,7 @@ export const Sim2RealWorkbenchTab: React.FC<Sim2RealWorkbenchTabProps> = ({
                   type="button"
                   onClick={() =>
                     onAskAgent(
-                      `请分析策略 ${activeId} 的 Sim2Real 门禁报告（当前 ${report.score}/100，verdict=${report.verdict}），针对未通过或警告的门禁给出具体的奖励调整或验证修复步骤。`,
+                      `请分析策略 ${activeId} 的 Sim2Real 检查报告（当前 ${report.score}/100，verdict=${report.verdict}），针对未通过或警告的检查项给出具体的奖励调整或验证修复步骤。`,
                       { run_id: activeId, sim2real_report: report },
                     )
                   }
@@ -332,7 +332,7 @@ export const Sim2RealWorkbenchTab: React.FC<Sim2RealWorkbenchTabProps> = ({
                 <thead>
                   <tr className="bg-[var(--ide-panel)] border-b border-[var(--ide-border)] text-[10.5px] text-[var(--ide-ink-subtle)] uppercase">
                     <th className="px-3 py-2 font-semibold w-12 whitespace-nowrap">状态</th>
-                    <th className="px-3 py-2 font-semibold whitespace-nowrap">门禁检查项</th>
+                    <th className="px-3 py-2 font-semibold whitespace-nowrap">部署检查项</th>
                     <th className="px-3 py-2 font-semibold whitespace-nowrap">实测值</th>
                     <th className="px-3 py-2 font-semibold whitespace-nowrap">合格阈值</th>
                     {showActionCol && <th className="px-3 py-2 font-semibold text-right whitespace-nowrap">操作</th>}
@@ -398,7 +398,7 @@ export const Sim2RealWorkbenchTab: React.FC<Sim2RealWorkbenchTabProps> = ({
                               type="button"
                               onClick={() =>
                                 onAskAgent(
-                                  `策略 ${activeId} 的 Sim2Real 门禁「${g.name}」(${g.id}) 当前为 ${g.status}：${g.detail}。请诊断原因并规划修复。`,
+                                  `策略 ${activeId} 的 Sim2Real 检查项「${g.name}」(${g.id}) 当前为 ${g.status}：${g.detail}。请诊断原因并规划修复。`,
                                   { run_id: activeId, failed_gate: g },
                                 )
                               }
@@ -473,7 +473,7 @@ export const Sim2RealWorkbenchTab: React.FC<Sim2RealWorkbenchTabProps> = ({
           </>
         ) : (
           <div className="py-12 text-center text-xs text-[var(--ide-ink-subtle)]">
-            请在顶部选择一个 RL Run 以执行 Sim2Real 部署门禁检查。
+            请在顶部选择一个 RL Run 以执行 Sim2Real 部署检查。
           </div>
         )}
       </div>

@@ -588,7 +588,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   setRightTab('ai');
                 }
               }}
-              className="w-full py-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-semibold flex items-center justify-between shadow-sm transition cursor-pointer"
+              className="w-full py-2.5 px-3.5 rounded-2xl bg-[var(--ide-accent)] hover:bg-[var(--ide-accent-hover)] text-white text-xs font-semibold flex items-center justify-between shadow-sm transition cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <Bot className="w-4 h-4" />
